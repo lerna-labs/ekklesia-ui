@@ -5,7 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "files": [
     "dist"
@@ -47,7 +47,7 @@
     "@changesets/cli": "^2.31.1",
     "@eslint/compat": "^1.2.5",
     "@eslint/js": "^9.18.0",
-    "@sveltejs/package": "^2.3.0",
+    "@sveltejs/package": "^3.0.3",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.1.8",
