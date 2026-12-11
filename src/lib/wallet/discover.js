@@ -12,8 +12,9 @@
  */
 
 /**
- * A registration is a wallet when it has the shape CIP-0030 requires (section Initial API): an
- * `enable` and an `isEnabled` function and a `name`. The key it sits under is not consulted.
+ * A registration is a wallet when it has three of the six members CIP-0030 requires (section
+ * Initial API): an `enable` and an `isEnabled` function and a non-empty `name`. `apiVersion`,
+ * `supportedExtensions` and `icon` are not checked, and the key it sits under is not consulted.
  *
  * @param {any} candidate
  */

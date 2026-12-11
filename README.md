@@ -8,7 +8,7 @@ Shared Svelte components and theme for the Ekklesia platform, used by the voter 
 npm install @lerna-labs/ekklesia-ui
 ```
 
-The package requires Node 22 or later and Svelte 5.
+The package requires Node 22 or later and Svelte 5.20 or later.
 
 ## Theme
 
