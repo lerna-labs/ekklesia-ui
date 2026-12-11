@@ -57,7 +57,7 @@
 
   const { ctl, owned } = setup();
 
-  let snap = $state(ctl.snapshot);
+  let snap = $state.raw(ctl.snapshot);
   let now = $state(Date.now());
   /** @type {HTMLDialogElement | null} */
   let dialog = $state(null);

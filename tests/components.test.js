@@ -93,6 +93,20 @@ describe('DepositField', () => {
     expect(target.querySelector(`label[for]`)?.textContent).toBe(defaultLabels.hashInput);
   });
 
+  it('describes the deposit window as running from the first slot to the last, both included', async () => {
+    const backend = createBackend();
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const { invalidBefore, invalidHereafter } = backend.state;
+    const terms = [...target.querySelectorAll('dt')].map((dt) => dt.textContent);
+    expect(terms).toContain('First slot of the deposit window');
+    expect(terms).toContain('Last slot of the deposit window');
+    const help = target.textContent ?? '';
+    expect(help).toContain(
+      `from slot ${invalidBefore} to slot ${invalidHereafter}, both included.`,
+    );
+  });
+
   it('shows only the hash option, with the reason, when no wallet is found', async () => {
     const target = render(DepositField, props(createBackend()));
     await settled(target);
