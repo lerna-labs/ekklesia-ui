@@ -50,7 +50,7 @@
     onSettled: (result) => onSettled?.(result),
   });
 
-  let snap = $state(controller.snapshot);
+  let snap = $state.raw(controller.snapshot);
   const L = $derived({ ...defaultLabels, ...labels });
   const deposit = $derived(snap.deposit);
 
