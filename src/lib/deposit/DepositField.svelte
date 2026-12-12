@@ -11,7 +11,7 @@
    * @property {import('./controller.js').UrlFor} urlFor
    * @property {number} networkId 0 for a test network, 1 for mainnet.
    * @property {string} stakeAddress The session's stake address.
-   * @property {string} [value] The deposit transaction hash, entered, chosen from the confirmed deposits, or a wallet deposit's id, which is filled in once it is submitted or on chain, before confirmation. Bindable.
+   * @property {string} [value] The deposit transaction hash: entered, chosen from the confirmed deposits, or a wallet deposit's transaction id, set once the intent is submitted or on chain and when it is confirmed. Bindable.
    * @property {boolean} [disabled]
    * @property {Partial<import('./labels.js').DepositLabels>} [labels]
    * @property {(snapshot: import('./controller.js').Snapshot) => void} [onStateChange]
