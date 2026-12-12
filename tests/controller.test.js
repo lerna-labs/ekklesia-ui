@@ -105,6 +105,7 @@ describe('reading the state', () => {
     ['not UTC', '2026-12-11T00:00:00+01:00'],
     ['with fractions', '2026-12-11T00:00:00.5Z'],
     ['not a date', '2026-13-45T25:61:61Z'],
+    ['a day that does not exist', '2026-02-30T00:00:00Z'],
   ])('treats a %s window time as null', async (_name, bad) => {
     const backend = createBackend();
     backend.state.invalidBeforeTime = bad;

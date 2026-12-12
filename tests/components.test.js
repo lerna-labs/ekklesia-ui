@@ -90,9 +90,12 @@ describe('DepositField', () => {
       '2026-12-11 00:00:00 UTC',
       '2026-12-18 00:00:00 UTC',
     ]);
-    const slots = [...target.querySelectorAll('dd [data-slot]')].map((s) => s.textContent?.trim());
-    expect(slots).toEqual(['(slot 141264000)', '(slot 141868800)']);
-    expect(target.querySelector('dd [data-slot]')?.className).toContain('select-all');
+    const slots = [...target.querySelectorAll('dd code + span')];
+    expect(slots.map((s) => s.textContent)).toEqual(['(slot 141264000)', '(slot 141868800)']);
+    const numbers = [...target.querySelectorAll('dd code + span span')];
+    expect(numbers.map((n) => n.textContent)).toEqual(['141264000', '141868800']);
+    expect(numbers[0].className).toContain('select-all');
+    expect(slots[0].className).not.toContain('select-all');
     expect(target.querySelector(`label[for]`)?.textContent).toBe(defaultLabels.hashInput);
   });
 
@@ -104,7 +107,7 @@ describe('DepositField', () => {
     await settled(target);
     const codes = [...target.querySelectorAll('dd code')].map((c) => c.textContent);
     expect(codes).toEqual([backend.state.depositCode, '141264000', '141868800']);
-    expect(target.querySelector('dd [data-slot]')).toBeNull();
+    expect(target.querySelector('dd code + span')).toBeNull();
   });
 
   it('describes the deposit window as the one shown above', async () => {

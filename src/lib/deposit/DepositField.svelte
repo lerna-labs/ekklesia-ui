@@ -3,7 +3,7 @@
   import WalletDeposit from './WalletDeposit.svelte';
   import { createDepositController } from './controller.js';
   import { defaultLabels } from './labels.js';
-  import { formatLabel, formatUtc } from './format.js';
+  import { formatUtc } from './format.js';
 
   /**
    * @typedef {object} Props
@@ -74,9 +74,10 @@
 {#snippet bound(/** @type {string | null} */ time, /** @type {number} */ slot)}
   {#if time !== null}
     <code class="font-mono select-all">{formatUtc(time)}</code>
-    <span class="text-muted-foreground text-xs select-all" data-slot>
-      {formatLabel(L.slot, { slot })}
-    </span>
+    {@const [before, after = ''] = L.slot.split('{slot}')}
+    <span class="text-muted-foreground text-xs"
+      >{before}<span class="select-all">{slot}</span>{after}</span
+    >
   {:else}
     <code class="font-mono select-all">{slot}</code>
   {/if}
