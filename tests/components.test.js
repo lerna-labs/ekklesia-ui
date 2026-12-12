@@ -71,6 +71,14 @@ function button(target, text) {
   );
 }
 
+/** @param {HTMLElement} target */
+async function openDialog(target) {
+  button(target, defaultLabels.payWithWallet)?.click();
+  await flush();
+  flushSync();
+  return /** @type {HTMLDialogElement} */ (target.querySelector('dialog'));
+}
+
 afterEach(() => {
   vi.useRealTimers();
   for (const component of mounted) unmount(component);
@@ -115,15 +123,71 @@ describe('DepositField', () => {
     const target = render(DepositField, props(backend));
     await settled(target);
     const terms = [...target.querySelectorAll('dt')].map((dt) => dt.textContent);
-    expect(terms).toContain('Start of the deposit window');
-    expect(terms).toContain('End of the deposit window');
+    expect(terms).toContain('Start of the payment window');
+    expect(terms).toContain('End of the payment window');
     expect(target.textContent ?? '').toContain('in a block inside the window shown above.');
+  });
+
+  it.each([
+    ['a treasury donation', { treasuryDonation: '1000000000' }, 'leadDonation'],
+    ['a payment', { depositAmount: '5000000', depositAddress: 'addr_test1payee' }, 'leadPayment'],
+    [
+      'a treasury donation and a payment',
+      {
+        treasuryDonation: '1000000000',
+        depositAmount: '5000000',
+        depositAddress: 'addr_test1payee',
+      },
+      'leadBoth',
+    ],
+  ])('leads with the sentence for %s', async (_name, requirement, key) => {
+    const backend = createBackend();
+    backend.state.requirement = {
+      treasuryDonation: null,
+      depositAddress: null,
+      depositAmount: null,
+      ...requirement,
+    };
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const lead = target.firstElementChild?.firstElementChild;
+    expect(lead?.textContent).toBe(
+      /** @type {Record<string, string>} */ (defaultLabels)[/** @type {string} */ (key)],
+    );
+    expect(lead?.textContent?.startsWith('This ballot requires a ')).toBe(true);
+    expect(lead?.textContent?.endsWith(' to submit your proposal.')).toBe(true);
+  });
+
+  it('shows the payment criteria as copyable text, before the hash input and the pay button', async () => {
+    const backend = createBackend();
+    backend.state.requirement = {
+      treasuryDonation: '1000000000',
+      depositAmount: '5500000',
+      depositAddress: 'addr_test1payee',
+    };
+    install('fake', createFakeWallet().wallet);
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const rows = [...target.querySelectorAll('dl dt')].map((dt) => [
+      dt.textContent,
+      dt.nextElementSibling?.querySelector('.select-all')?.textContent,
+    ]);
+    expect(rows.slice(0, 4)).toEqual([
+      [defaultLabels.donationAmount, '1000 ada'],
+      [defaultLabels.paymentAmount, '5.5 ada'],
+      [defaultLabels.paymentAddress, 'addr_test1payee'],
+      [defaultLabels.depositCode, backend.state.depositCode],
+    ]);
+    const order = [...target.querySelectorAll('dl, input[type="text"], button')].map((el) =>
+      el.tagName === 'DL' ? 'criteria' : el.tagName === 'INPUT' ? 'hash' : el.textContent?.trim(),
+    );
+    expect(order.slice(0, 3)).toEqual(['criteria', 'hash', defaultLabels.payWithWallet]);
   });
 
   it('shows only the hash option, with the reason, when no wallet is found', async () => {
     const target = render(DepositField, props(createBackend()));
     await settled(target);
-    expect(button(target, defaultLabels.pay)).toBeUndefined();
+    expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
     expect(target.querySelector('[role="status"]')?.textContent?.trim()).toBe(
       defaultLabels.noWallet,
     );
@@ -136,24 +200,150 @@ describe('DepositField', () => {
     install('fake', createFakeWallet().wallet);
     const target = render(DepositField, props(backend));
     await settled(target);
-    expect(button(target, defaultLabels.pay)).toBeUndefined();
+    expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
     expect(target.querySelector('[role="status"]')?.textContent?.trim()).toBe(
       defaultLabels.sessionUnsupported,
     );
   });
 
-  it('renders the acknowledgement as given and enables paying only once it is ticked', async () => {
+  it('opens a modal dialog from the pay button and moves focus into it', async () => {
     install('fake', createFakeWallet().wallet);
     const target = render(DepositField, props(createBackend()));
     await settled(target);
-    expect(target.textContent).toContain(ACK.text);
-    const box = /** @type {HTMLInputElement} */ (target.querySelector('input[type="checkbox"]'));
+    const opener = /** @type {HTMLButtonElement} */ (button(target, defaultLabels.payWithWallet));
+    expect(target.querySelector('dialog')?.open).toBe(false);
+    opener.focus();
+    const dialog = await openDialog(target);
+    expect(dialog.open).toBe(true);
+    const heading = dialog.querySelector(`#${dialog.getAttribute('aria-labelledby')}`);
+    expect(heading?.textContent).toBe(defaultLabels.dialogTitle);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it('renders the acknowledgement as given in the dialog and enables paying only once it is ticked', async () => {
+    install('fake', createFakeWallet().wallet);
+    const target = render(DepositField, props(createBackend()));
+    await settled(target);
+    const dialog = await openDialog(target);
+    expect(dialog.textContent).toContain(ACK.text);
+    const box = /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]'));
     expect(box.closest('label')?.textContent?.trim()).toBe(ACK.label);
     expect(box.checked).toBe(false);
-    expect(button(target, defaultLabels.pay)?.disabled).toBe(true);
+    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(true);
     box.click();
     flushSync();
-    expect(button(target, defaultLabels.pay)?.disabled).toBe(false);
+    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(false);
+  });
+
+  it('offers a choice of wallets in the dialog when there is more than one', async () => {
+    install('a', createFakeWallet({ name: 'Alpha' }).wallet);
+    install('b', createFakeWallet({ name: 'Beta' }).wallet);
+    const target = render(DepositField, props(createBackend()));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const radios = [...dialog.querySelectorAll('input[type="radio"]')];
+    expect(radios.map((r) => r.closest('label')?.textContent?.trim())).toEqual(['Alpha', 'Beta']);
+    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
+    flushSync();
+    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(true);
+    /** @type {HTMLInputElement} */ (radios[1]).click();
+    flushSync();
+    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(false);
+  });
+
+  it('dismisses the dialog before confirming with nothing started, and returns focus to the button', async () => {
+    const fake = createFakeWallet();
+    install('fake', fake.wallet);
+    const backend = createBackend();
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const opener = /** @type {HTMLButtonElement} */ (button(target, defaultLabels.payWithWallet));
+    opener.focus();
+    const dialog = await openDialog(target);
+    button(dialog, defaultLabels.closeDialog)?.click();
+    flushSync();
+    await flush();
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    expect(fake.api.signTx).not.toHaveBeenCalled();
+    expect(backend.calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${PATHS.state}`]);
+  });
+
+  it('closes the dialog once the intent is submitted, showing progress while it builds and signs', async () => {
+    const fake = createFakeWallet();
+    install('fake', fake.wallet);
+    /** @type {(value: string) => void} */
+    let sign = () => {};
+    fake.api.signTx.mockImplementation(() => new Promise((resolve) => (sign = resolve)));
+    const target = render(DepositField, props(createBackend()));
+    await settled(target);
+    const dialog = await openDialog(target);
+    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
+    flushSync();
+    button(dialog, defaultLabels.pay)?.click();
+    await vi.waitFor(() => expect(fake.api.signTx).toHaveBeenCalled());
+    flushSync();
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      defaultLabels.signing,
+    );
+    expect(dialog.textContent).toContain(TX_ID);
+    sign('a100');
+    await vi.waitFor(() => {
+      flushSync();
+      expect(dialog.open).toBe(false);
+    });
+    await flush();
+    flushSync();
+    expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
+    expect(document.activeElement).toBe(target.querySelector('[role="status"]'));
+  });
+
+  it('keeps the dialog open with the error when the request is refused', async () => {
+    install('fake', createFakeWallet().wallet);
+    const backend = createBackend();
+    backend.refuse.prepare = { status: 503, code: 'PROVIDER_UNAVAILABLE' };
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const dialog = await openDialog(target);
+    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
+    flushSync();
+    button(dialog, defaultLabels.pay)?.click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(dialog.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+        defaultLabels.providerUnavailable,
+      );
+    });
+    expect(dialog.open).toBe(true);
+  });
+
+  it('does not cancel or alter the intent when the dialog is closed after signing has started', async () => {
+    const fake = createFakeWallet();
+    install('fake', fake.wallet);
+    /** @type {(value: string) => void} */
+    let sign = () => {};
+    fake.api.signTx.mockImplementation(() => new Promise((resolve) => (sign = resolve)));
+    const backend = createBackend();
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const dialog = await openDialog(target);
+    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
+    flushSync();
+    button(dialog, defaultLabels.pay)?.click();
+    await vi.waitFor(() => expect(fake.api.signTx).toHaveBeenCalled());
+    dialog.close();
+    flushSync();
+    expect(target.textContent).toContain(TX_ID);
+    expect(target.textContent).toContain(defaultLabels.compareInWallet);
+    sign('a100');
+    await vi.waitFor(() => expect(backend.state.intent.state).toBe('submitting'));
+    await flush();
+    flushSync();
+    expect(target.querySelector('input[type="text"]')?.hasAttribute('disabled')).toBe(true);
+    expect(backend.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(backend.state.intent.state).toBe('submitting');
+    expect(target.textContent).toContain(TX_ID);
   });
 
   it('disables the hash input while an intent is live', async () => {
@@ -172,12 +362,12 @@ describe('DepositField', () => {
     install('fake', createFakeWallet().wallet);
     const target = render(DepositField, props(createBackend()));
     await settled(target);
-    /** @type {HTMLInputElement} */ (target.querySelector('input[type="checkbox"]')).click();
+    expect(button(target, defaultLabels.payWithWallet)?.disabled).toBe(false);
     const input = /** @type {HTMLInputElement} */ (target.querySelector('input[type="text"]'));
     input.value = hash(0x12);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    expect(button(target, defaultLabels.pay)?.disabled).toBe(true);
+    expect(button(target, defaultLabels.payWithWallet)?.disabled).toBe(true);
     expect(target.textContent).toContain(defaultLabels.hashSet);
   });
 
@@ -213,28 +403,7 @@ describe('WalletDeposit', () => {
     expect(region?.getAttribute('aria-live')).toBe('polite');
   });
 
-  it('moves focus into the wallet picker and back to its opener', async () => {
-    install('a', createFakeWallet({ name: 'Alpha' }).wallet);
-    install('b', createFakeWallet({ name: 'Beta' }).wallet);
-    const target = render(WalletDeposit, props(createBackend()));
-    await settled(target);
-    const opener = /** @type {HTMLButtonElement} */ (button(target, defaultLabels.chooseWallet));
-    opener.focus();
-    opener.click();
-    await flush();
-    flushSync();
-    const dialog = /** @type {HTMLDialogElement} */ (document.querySelector('dialog'));
-    expect(dialog.open).toBe(true);
-    expect(document.activeElement?.textContent?.trim()).toBe('Alpha');
-    button(/** @type {any} */ (dialog), 'Beta')?.click();
-    flushSync();
-    await flush();
-    expect(dialog.open).toBe(false);
-    expect(document.activeElement).toBe(button(target, defaultLabels.changeWallet));
-    expect(target.textContent).toContain('Wallet: Beta');
-  });
-
-  it('shows the transaction id beside the requirement while the wallet signs', async () => {
+  it('shows the transaction id and the comparison note in the dialog while the wallet signs', async () => {
     const fake = createFakeWallet();
     install('fake', fake.wallet);
     /** @type {string | null} */
@@ -243,15 +412,15 @@ describe('WalletDeposit', () => {
     await settled(target);
     fake.api.signTx.mockImplementation(async () => {
       flushSync();
-      onScreen = target.textContent;
+      onScreen = target.querySelector('dialog')?.textContent ?? null;
       return 'a100';
     });
-    /** @type {HTMLInputElement} */ (target.querySelector('input[type="checkbox"]')).click();
+    const dialog = await openDialog(target);
+    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
     flushSync();
-    button(target, defaultLabels.pay)?.click();
+    button(dialog, defaultLabels.pay)?.click();
     await vi.waitFor(() => expect(fake.api.signTx).toHaveBeenCalled());
     expect(onScreen).toContain(TX_ID);
-    expect(onScreen).toContain('Treasury donation: 1000 ada');
     expect(onScreen).toContain(defaultLabels.compareInWallet);
   });
 });
@@ -286,7 +455,7 @@ describe('retry countdown', () => {
 
     await after(0);
     expect(target.textContent).toContain(retryIn(16));
-    expect(button(target, defaultLabels.pay)).toBeUndefined();
+    expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
     expect(hashInput().disabled).toBe(true);
 
     await after(60_000);
@@ -300,7 +469,7 @@ describe('retry countdown', () => {
     expect(Date.now()).toBe(retryAt);
     expect(target.textContent).toContain(defaultLabels.retrySoon);
     expect(target.textContent).not.toContain(retryIn(1));
-    expect(button(target, defaultLabels.pay)).toBeUndefined();
+    expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
     expect(hashInput().disabled).toBe(true);
 
     // The backend settles the intent as expired; the next state read ends the wait.
@@ -312,9 +481,7 @@ describe('retry countdown', () => {
     );
     expect(onSettled).toHaveBeenCalledWith({ state: 'expired', txId: TX_ID });
     expect(hashInput().disabled).toBe(false);
-    /** @type {HTMLInputElement} */ (target.querySelector('input[type="checkbox"]')).click();
-    flushSync();
-    expect(button(target, defaultLabels.pay)?.disabled).toBe(false);
+    expect(button(target, defaultLabels.payWithWallet)?.disabled).toBe(false);
   });
 });
 
@@ -430,42 +597,41 @@ describe('keyboard operation', () => {
       expect(el.getAttribute('class')).not.toMatch(/(^|\s)(-?order-|flex-(row|col)-reverse)/);
     }
 
-    // Pay is disabled, so Tab passes over it until it is enabled.
-    expect(tabOrder().map(describeControl)).toEqual([
-      'input:checkbox',
-      defaultLabels.chooseWallet,
-      'input:text',
-    ]);
-
-    // Space on a checkbox and Enter on a button fire click, the activation used below.
-    const box = /** @type {HTMLInputElement} */ (tab());
-    expect(describeControl(box)).toBe('input:checkbox');
-    box.click();
-    flushSync();
-    expect(box.checked).toBe(true);
-
+    // The page offers the hash input and the button that opens the dialog.
+    const hashInput = /** @type {HTMLInputElement} */ (target.querySelector('input[type="text"]'));
+    hashInput.focus();
+    expect(tabOrder().map(describeControl)).toEqual(['input:text', defaultLabels.payWithWallet]);
     const opener = tab();
-    expect(describeControl(opener)).toBe(defaultLabels.chooseWallet);
+    expect(describeControl(opener)).toBe(defaultLabels.payWithWallet);
     opener?.click();
     await flush();
     flushSync();
-    expect(describeControl(document.activeElement)).toBe('Alpha');
-    expect(tabOrder().map(describeControl)).toEqual(['Alpha', 'Beta', defaultLabels.closePicker]);
-    tab()?.click();
-    flushSync();
-    await flush();
-    expect(document.querySelector('dialog')?.open).toBe(false);
-    expect(describeControl(document.activeElement)).toBe(defaultLabels.changeWallet);
 
+    // Focus is inside the dialog, and Tab is limited to it, in order.
+    expect(describeControl(document.activeElement)).toBe('input:checkbox');
     expect(tabOrder().map(describeControl)).toEqual([
       'input:checkbox',
-      defaultLabels.changeWallet,
-      defaultLabels.pay,
-      'input:text',
+      'input:radio',
+      'input:radio',
+      defaultLabels.closeDialog,
     ]);
-    const pay = tab();
-    expect(describeControl(pay)).toBe(defaultLabels.pay);
-    pay?.click();
+    const box = /** @type {HTMLInputElement} */ (document.activeElement);
+    box.click();
+    flushSync();
+    expect(box.checked).toBe(true);
+    // A wallet is not chosen yet, so the confirm button stays out of the order.
+    /** @type {HTMLInputElement} */ (tab()).click();
+    flushSync();
+    expect(tabOrder().map(describeControl)).toEqual([
+      'input:checkbox',
+      'input:radio',
+      'input:radio',
+      defaultLabels.pay,
+      defaultLabels.closeDialog,
+    ]);
+    const confirm = tabOrder().find((el) => el.textContent?.trim() === defaultLabels.pay);
+    confirm?.focus();
+    confirm?.click();
     await vi.waitFor(() =>
       expect(backend.calls.map((c) => `${c.method} ${c.path}`)).toContain(`POST ${PATHS.prepare}`),
     );

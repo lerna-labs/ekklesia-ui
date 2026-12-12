@@ -3,7 +3,7 @@
   import WalletDeposit from './WalletDeposit.svelte';
   import { createDepositController } from './controller.js';
   import { defaultLabels } from './labels.js';
-  import { formatUtc } from './format.js';
+  import { formatAda, formatLabel, formatUtc } from './format.js';
 
   /**
    * @typedef {object} Props
@@ -53,6 +53,15 @@
   let snap = $state.raw(controller.snapshot);
   const L = $derived({ ...defaultLabels, ...labels });
   const deposit = $derived(snap.deposit);
+  const donation = $derived(deposit?.requirement.treasuryDonation ?? null);
+  const payment = $derived(
+    deposit?.requirement.depositAmount && deposit.requirement.depositAddress
+      ? { amount: deposit.requirement.depositAmount, address: deposit.requirement.depositAddress }
+      : null,
+  );
+  const lead = $derived(
+    donation && payment ? L.leadBoth : donation ? L.leadDonation : payment ? L.leadPayment : '',
+  );
 
   onMount(() => {
     const unsubscribe = controller.subscribe((next) => (snap = next));
@@ -83,11 +92,45 @@
   {/if}
 {/snippet}
 
-<div class="text-foreground space-y-4 text-sm">
-  <WalletDeposit {controller} bind:value {disabled} {labels} />
+<div class="text-foreground border-border space-y-3 rounded-lg border p-4 text-sm">
+  {#if lead}
+    <p class="font-medium">{lead}</p>
+  {/if}
 
-  <fieldset class="border-border space-y-2 rounded-lg border p-4" {disabled}>
-    <legend class="px-1 font-medium">{L.hashLegend}</legend>
+  {#if deposit}
+    <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      {#if donation}
+        <dt>{L.donationAmount}</dt>
+        <dd>
+          <span class="select-all">{formatLabel(L.amountAda, { ada: formatAda(donation) })}</span>
+        </dd>
+      {/if}
+      {#if payment}
+        <dt>{L.paymentAmount}</dt>
+        <dd>
+          <span class="select-all"
+            >{formatLabel(L.amountAda, { ada: formatAda(payment.amount) })}</span
+          >
+        </dd>
+        <dt>{L.paymentAddress}</dt>
+        <dd><code class="font-mono break-all select-all">{payment.address}</code></dd>
+      {/if}
+      {#if deposit.depositCode}
+        <dt>{L.depositCode}</dt>
+        <dd><code class="font-mono break-all select-all">{deposit.depositCode}</code></dd>
+      {/if}
+      {#if deposit.invalidBefore !== null}
+        <dt>{L.invalidBefore}</dt>
+        <dd>{@render bound(deposit.invalidBeforeTime, deposit.invalidBefore)}</dd>
+      {/if}
+      {#if deposit.invalidHereafter !== null}
+        <dt>{L.invalidHereafter}</dt>
+        <dd>{@render bound(deposit.invalidHereafterTime, deposit.invalidHereafter)}</dd>
+      {/if}
+    </dl>
+  {/if}
+
+  <div class="space-y-2">
     <label for="{uid}-hash" class="block font-medium">{L.hashInput}</label>
     <input
       id="{uid}-hash"
@@ -102,25 +145,31 @@
     {#if snap.intentLive}
       <p id="{uid}-locked" class="text-muted-foreground">{L.hashLocked}</p>
     {/if}
-
-    {#if deposit}
-      <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        {#if deposit.depositCode}
-          <dt>{L.depositCode}</dt>
-          <dd><code class="font-mono break-all select-all">{deposit.depositCode}</code></dd>
-        {/if}
-        {#if deposit.invalidBefore !== null}
-          <dt>{L.invalidBefore}</dt>
-          <dd>{@render bound(deposit.invalidBeforeTime, deposit.invalidBefore)}</dd>
-        {/if}
-        {#if deposit.invalidHereafter !== null}
-          <dt>{L.invalidHereafter}</dt>
-          <dd>{@render bound(deposit.invalidHereafterTime, deposit.invalidHereafter)}</dd>
-        {/if}
-      </dl>
-      {#if deposit.invalidBefore !== null && deposit.invalidHereafter !== null}
-        <p class="text-muted-foreground">{L.hashHelp}</p>
-      {/if}
+    {#if deposit && deposit.invalidBefore !== null && deposit.invalidHereafter !== null}
+      <p class="text-muted-foreground">{L.hashHelp}</p>
     {/if}
-  </fieldset>
+  </div>
+
+  {#if deposit && deposit.confirmedDeposits.length > 0}
+    <div>
+      <p class="font-medium">{L.confirmedDepositsHeading}</p>
+      <ul class="mt-1 space-y-1">
+        {#each deposit.confirmedDeposits as txHash (txHash)}
+          <li>
+            <button
+              type="button"
+              class="border-border hover:bg-accent aria-pressed:border-primary rounded-md border px-3 py-1.5 text-left font-mono break-all disabled:opacity-50"
+              aria-pressed={snap.value === txHash}
+              disabled={disabled || snap.intentLive}
+              onclick={() => controller.useDeposit(txHash)}
+            >
+              {formatLabel(snap.value === txHash ? L.depositInUse : L.useDeposit, { txHash })}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+
+  <WalletDeposit {controller} bind:value {disabled} {labels} />
 </div>

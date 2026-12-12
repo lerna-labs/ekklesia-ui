@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { createDepositController } from './controller.js';
   import { defaultLabels } from './labels.js';
-  import { formatAda, formatLabel } from './format.js';
+  import { formatLabel } from './format.js';
 
   /**
    * @typedef {object} Props
@@ -63,13 +63,23 @@
   let dialog = $state(null);
   /** @type {HTMLButtonElement | null} */
   let opener = $state(null);
+  let dialogOpen = $state(false);
+  /** @type {HTMLElement | null} */
+  let statusLine = $state(null);
 
   const L = $derived({ ...defaultLabels, ...labels });
   const busy = $derived(snap.phase === 'busy');
   const acknowledgement = $derived(snap.deposit?.acknowledgement ?? null);
-  const requirement = $derived(snap.deposit?.requirement ?? null);
   const selected = $derived(snap.wallets.find((wallet) => wallet.key === snap.wallet) ?? null);
   const showWalletPath = $derived(snap.walletPath.available || snap.intentLive || busy);
+  const canOpen = $derived(
+    !disabled &&
+      snap.phase === 'ready' &&
+      snap.walletPath.available &&
+      snap.wallets.length > 0 &&
+      snap.value === '' &&
+      (!snap.intentLive || snap.intent?.state === 'prepared'),
+  );
   const showTxId = $derived(
     !!snap.intent?.txId &&
       (snap.step === 'signing' || snap.step === 'witnessing' || snap.phase === 'settling'),
@@ -133,148 +143,68 @@
     return () => clearInterval(timer);
   });
 
-  async function openPicker() {
+  async function openDialog() {
     if (!dialog) return;
     dialog.showModal();
+    dialogOpen = true;
     await tick();
-    /** @type {HTMLButtonElement | null} */
-    const target =
-      dialog.querySelector('button[aria-pressed="true"]') ?? dialog.querySelector('button');
+    dialog?.querySelector('input')?.focus();
+  }
+
+  async function restoreFocus() {
+    await tick();
+    // The button is gone once the intent is submitted; the status line then says where things stand.
+    const target = opener?.isConnected && !opener.disabled ? opener : statusLine;
     target?.focus();
   }
 
-  /** @param {string} key */
-  function choose(key) {
-    ctl.selectWallet(key);
-    dialog?.close();
-  }
+  $effect(() => {
+    // Once the intent is submitted the form shows the state; the dialog has nothing left to say.
+    if (snap.phase === 'settling' && dialog?.open) dialog.close();
+  });
 </script>
 
 <div class="text-foreground space-y-3 text-sm">
-  {#if showWalletPath}
-    <fieldset class="border-border space-y-3 rounded-lg border p-4" {disabled}>
-      <legend class="px-1 font-medium">{L.walletLegend}</legend>
-
-      {#if requirement && (requirement.treasuryDonation || (requirement.depositAmount && requirement.depositAddress))}
-        <div>
-          <p class="font-medium">{L.requirementHeading}</p>
-          <ul class="list-disc pl-5">
-            {#if requirement.treasuryDonation}
-              <li>
-                {formatLabel(L.treasuryDonation, { ada: formatAda(requirement.treasuryDonation) })}
-              </li>
-            {/if}
-            {#if requirement.depositAmount && requirement.depositAddress}
-              <li class="break-all">
-                {formatLabel(L.depositPayment, {
-                  ada: formatAda(requirement.depositAmount),
-                  address: requirement.depositAddress,
-                })}
-              </li>
-            {/if}
-          </ul>
-        </div>
-      {/if}
-
-      {#if showTxId}
-        <div>
-          <p class="font-medium">{L.txId}</p>
-          <code class="block font-mono break-all select-all">{snap.intent?.txId}</code>
-          {#if snap.step === 'signing'}
-            <p class="mt-1">{L.compareInWallet}</p>
-          {/if}
-        </div>
-      {/if}
-
-      {#if snap.phase === 'settling'}
-        {#if minutesLeft !== null}
-          <p>{minutesLeft > 0 ? formatLabel(L.retryIn, { minutes: minutesLeft }) : L.retrySoon}</p>
-        {/if}
-      {:else}
-        {#if acknowledgement}
-          <div
-            class="border-border bg-muted max-h-64 overflow-y-auto rounded-md border p-3 whitespace-pre-line"
-          >
-            {acknowledgement.text}
-          </div>
-          <label class="flex items-start gap-2">
-            <input
-              type="checkbox"
-              class="accent-primary mt-0.5 size-4"
-              checked={snap.acknowledged}
-              disabled={disabled || busy}
-              onchange={(event) => ctl.setAcknowledged(event.currentTarget.checked)}
-            />
-            <span>{acknowledgement.label}</span>
-          </label>
-        {/if}
-
-        <div class="flex flex-wrap items-center gap-2">
-          {#if selected}
-            <span>{formatLabel(L.selectedWallet, { name: selected.name })}</span>
-          {/if}
-          <button
-            type="button"
-            bind:this={opener}
-            class="border-border hover:bg-accent rounded-md border px-3 py-1.5 disabled:opacity-50"
-            disabled={disabled || busy || snap.wallets.length === 0}
-            onclick={openPicker}
-          >
-            {selected ? L.changeWallet : L.chooseWallet}
-          </button>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="bg-primary text-primary-foreground rounded-md px-3 py-1.5 font-medium disabled:opacity-50"
-            disabled={disabled || !snap.canPay}
-            onclick={() => ctl.pay()}
-          >
-            {L.pay}
-          </button>
-          {#if snap.intent?.state === 'prepared' && snap.phase === 'ready'}
-            <button
-              type="button"
-              class="border-border hover:bg-accent rounded-md border px-3 py-1.5 disabled:opacity-50"
-              {disabled}
-              onclick={() => ctl.cancel()}
-            >
-              {L.cancel}
-            </button>
-          {/if}
-        </div>
-
-        {#if snap.value !== '' && !snap.intentLive}
-          <p class="text-muted-foreground">{L.hashSet}</p>
-        {/if}
-      {/if}
-    </fieldset>
+  {#if showTxId && !dialogOpen}
+    {@render transactionId()}
   {/if}
 
-  {#if snap.deposit && snap.deposit.confirmedDeposits.length > 0}
-    <div>
-      <p class="font-medium">{L.confirmedDepositsHeading}</p>
-      <ul class="mt-1 space-y-1">
-        {#each snap.deposit.confirmedDeposits as txHash (txHash)}
-          <li>
-            <button
-              type="button"
-              class="border-border hover:bg-accent aria-pressed:border-primary rounded-md border px-3 py-1.5 text-left font-mono break-all disabled:opacity-50"
-              aria-pressed={snap.value === txHash}
-              disabled={disabled || snap.intentLive}
-              onclick={() => ctl.useDeposit(txHash)}
-            >
-              {formatLabel(snap.value === txHash ? L.depositInUse : L.useDeposit, { txHash })}
-            </button>
-          </li>
-        {/each}
-      </ul>
+  {#if snap.phase === 'settling'}
+    {#if minutesLeft !== null}
+      <p>{minutesLeft > 0 ? formatLabel(L.retryIn, { minutes: minutesLeft }) : L.retrySoon}</p>
+    {/if}
+  {:else if showWalletPath}
+    <div class="flex flex-wrap gap-2">
+      <button
+        type="button"
+        bind:this={opener}
+        class="bg-primary text-primary-foreground rounded-md px-3 py-1.5 font-medium disabled:opacity-50"
+        disabled={!canOpen}
+        onclick={openDialog}
+      >
+        {L.payWithWallet}
+      </button>
+      {#if snap.intent?.state === 'prepared' && snap.phase === 'ready'}
+        <button
+          type="button"
+          class="border-border hover:bg-accent rounded-md border px-3 py-1.5 disabled:opacity-50"
+          {disabled}
+          onclick={() => ctl.cancel()}
+        >
+          {L.cancel}
+        </button>
+      {/if}
     </div>
+
+    {#if snap.value !== '' && !snap.intentLive}
+      <p class="text-muted-foreground">{L.hashSet}</p>
+    {/if}
   {/if}
 
   <p
     id="{uid}-status"
+    bind:this={statusLine}
+    tabindex="-1"
     role="status"
     aria-live="polite"
     class={snap.message?.kind === 'error'
@@ -294,40 +224,97 @@
     </button>
   {/if}
 </div>
+{#snippet transactionId()}
+  <div>
+    <p class="font-medium">{L.txId}</p>
+    <code class="block font-mono break-all select-all">{snap.intent?.txId}</code>
+    {#if snap.step === 'signing'}
+      <p class="mt-1">{L.compareInWallet}</p>
+    {/if}
+  </div>
+{/snippet}
 
 <dialog
   bind:this={dialog}
-  aria-labelledby="{uid}-picker"
-  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-sm rounded-lg border p-4 text-sm backdrop:bg-black/50"
-  onclose={() => opener?.focus()}
+  aria-labelledby="{uid}-dialog"
+  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-lg space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
+  onclose={() => {
+    dialogOpen = false;
+    void restoreFocus();
+  }}
 >
-  <p id="{uid}-picker" class="mb-3 font-medium">{L.walletPickerTitle}</p>
-  <ul class="space-y-1">
-    {#each snap.wallets as wallet (wallet.key)}
-      <li>
-        <button
-          type="button"
-          class="border-border hover:bg-accent aria-pressed:border-primary flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left"
-          aria-pressed={snap.wallet === wallet.key}
-          onclick={() => choose(wallet.key)}
-        >
+  <h2 id="{uid}-dialog" class="font-medium">{L.dialogTitle}</h2>
+
+  {#if acknowledgement}
+    <div
+      class="border-border bg-muted max-h-64 overflow-y-auto rounded-md border p-3 whitespace-pre-line"
+    >
+      {acknowledgement.text}
+    </div>
+    <label class="flex items-start gap-2">
+      <input
+        type="checkbox"
+        class="accent-primary mt-0.5 size-4"
+        checked={snap.acknowledged}
+        disabled={disabled || busy}
+        onchange={(event) => ctl.setAcknowledged(event.currentTarget.checked)}
+      />
+      <span>{acknowledgement.label}</span>
+    </label>
+  {/if}
+
+  {#if snap.wallets.length > 1}
+    <fieldset class="space-y-1" disabled={disabled || busy}>
+      <legend class="font-medium">{L.chooseWallet}</legend>
+      {#each snap.wallets as wallet (wallet.key)}
+        <label class="flex items-center gap-2">
+          <input
+            type="radio"
+            name="{uid}-wallet"
+            class="accent-primary size-4"
+            checked={snap.wallet === wallet.key}
+            onchange={() => ctl.selectWallet(wallet.key)}
+          />
           {#if wallet.icon}
             <img src={wallet.icon} alt="" class="size-6" />
           {/if}
-          <span
-            >{snap.wallet === wallet.key
-              ? formatLabel(L.walletSelected, { name: wallet.name })
-              : wallet.name}</span
-          >
-        </button>
-      </li>
-    {/each}
-  </ul>
-  <button
-    type="button"
-    class="border-border hover:bg-accent mt-3 rounded-md border px-3 py-1.5"
-    onclick={() => dialog?.close()}
+          <span>{wallet.name}</span>
+        </label>
+      {/each}
+    </fieldset>
+  {:else if selected}
+    <p>{formatLabel(L.selectedWallet, { name: selected.name })}</p>
+  {/if}
+
+  {#if showTxId}
+    {@render transactionId()}
+  {/if}
+
+  <p
+    role="status"
+    aria-live="polite"
+    class={snap.message?.kind === 'error'
+      ? 'text-destructive font-medium'
+      : 'text-muted-foreground'}
   >
-    {L.closePicker}
-  </button>
+    {status}
+  </p>
+
+  <div class="flex flex-wrap gap-2">
+    <button
+      type="button"
+      class="bg-primary text-primary-foreground rounded-md px-3 py-1.5 font-medium disabled:opacity-50"
+      disabled={disabled || !snap.canPay}
+      onclick={() => ctl.pay()}
+    >
+      {L.pay}
+    </button>
+    <button
+      type="button"
+      class="border-border hover:bg-accent rounded-md border px-3 py-1.5"
+      onclick={() => dialog?.close()}
+    >
+      {L.closeDialog}
+    </button>
+  </div>
 </dialog>
