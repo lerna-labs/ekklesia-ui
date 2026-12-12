@@ -39,8 +39,7 @@
     "test": "vitest run",
     "size": "npm run build && node scripts/size.js",
     "changeset": "changeset",
-    "changeset:version": "changeset version",
-    "changeset:publish": "npm run build && changeset publish",
+    "changeset:version": "changeset version && npm install --package-lock-only",
     "changeset:snapshot": "changeset version --snapshot rc"
   },
   "publishConfig": {
