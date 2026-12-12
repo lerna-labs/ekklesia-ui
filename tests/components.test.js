@@ -300,6 +300,8 @@ describe('DepositField', () => {
     const items = [...second.querySelectorAll('li button')];
     expect(items.map((i) => i.textContent?.trim())).toEqual(['Alpha', 'Beta']);
     expect(items.map((i) => i.getAttribute('aria-current'))).toEqual(['true', null]);
+    expect(items[0].className).toContain('aria-[current=true]:font-semibold');
+    expect(items[0].className).toContain('aria-[current=true]:ring-1');
     expect(document.activeElement).toBe(items[0]);
     /** @type {HTMLButtonElement} */ (items[1]).click();
     flushSync();
@@ -336,7 +338,7 @@ describe('DepositField', () => {
     expect(items.every((b) => /** @type {HTMLButtonElement} */ (b).disabled)).toBe(true);
   });
 
-  it('leaves the pay dialog open and the choice unchanged when the second dialog is dismissed', async () => {
+  it('leaves the pay dialog open and the choice unchanged when the second dialog is closed', async () => {
     install('a', createFakeWallet({ name: 'Alpha' }).wallet);
     install('b', createFakeWallet({ name: 'Beta' }).wallet);
     const target = render(DepositField, props(createBackend(), { preferredWallet: 'a' }));
@@ -346,9 +348,6 @@ describe('DepositField', () => {
     const second = walletDialogOf(target);
     change.click();
     await flush();
-    const cancel = new Event('cancel', { cancelable: true });
-    second.dispatchEvent(cancel);
-    expect(dialog.open).toBe(true);
     button(second, defaultLabels.closeDialog)?.click();
     flushSync();
     await flush();

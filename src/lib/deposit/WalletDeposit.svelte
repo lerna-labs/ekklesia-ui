@@ -385,7 +385,7 @@
       <li>
         <button
           type="button"
-          class="border-border hover:bg-accent flex w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left disabled:opacity-50"
+          class="border-border hover:bg-accent aria-[current=true]:border-primary aria-[current=true]:ring-primary flex w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left disabled:opacity-50 aria-[current=true]:font-semibold aria-[current=true]:ring-1"
           aria-current={snap.wallet === wallet.key ? 'true' : undefined}
           disabled={disabled || busy}
           onclick={() => {

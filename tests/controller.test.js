@@ -762,6 +762,43 @@ describe('the preferred wallet', () => {
     expect(controller.snapshot.wallet).toBe('b');
   });
 
+  describe('while a payment is in progress', () => {
+    /** @param {{ preferredWallet?: string }} live */
+    async function paying(live) {
+      const first = createFakeWallet({ name: 'a' });
+      first.api.signTx.mockImplementation(() => new Promise(() => {}));
+      install('a', first.wallet);
+      install('b', createFakeWallet({ name: 'b' }).wallet);
+      const controller = startLive(live);
+      await ready(controller);
+      expect(controller.snapshot.wallet).toBe('a');
+      controller.setAcknowledged(true);
+      void controller.pay();
+      await vi.waitFor(() => expect(first.api.signTx).toHaveBeenCalled());
+      expect(controller.snapshot.phase).toBe('busy');
+      return controller;
+    }
+
+    it('keeps the wallet when the preference changes', async () => {
+      /** @type {{ preferredWallet?: string }} */
+      const live = { preferredWallet: 'a' };
+      const controller = await paying(live);
+      live.preferredWallet = 'b';
+      controller.refresh();
+      expect(controller.snapshot.wallet).toBe('a');
+    });
+
+    it('keeps the wallet when another wallet appears', async () => {
+      /** @type {{ preferredWallet?: string }} */
+      const live = { preferredWallet: 'a' };
+      const controller = await paying(live);
+      live.preferredWallet = 'c';
+      install('c', createFakeWallet({ name: 'c' }).wallet);
+      await vi.waitFor(() => expect(controller.snapshot.wallets.length).toBe(3));
+      expect(controller.snapshot.wallet).toBe('a');
+    });
+  });
+
   it('still refuses a preferred wallet that does not hold the stake key', async () => {
     const backend = createBackend();
     install('a', createFakeWallet({ rewardAddresses: [OTHER_REWARD_HEX] }).wallet);

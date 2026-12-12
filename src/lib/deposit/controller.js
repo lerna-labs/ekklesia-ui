@@ -714,13 +714,14 @@ export function createDepositController(options) {
   }
 
   /**
-   * The wallet to select among those listed: the user's choice if still listed, else the
+   * The wallet to select among those listed: the current one while a payment is in progress, else the user's choice if still listed, else the
    * preferred wallet if listed, else the current one if listed, else the only one, else none.
    *
    * @param {import('../wallet/discover.js').WalletInfo[]} wallets
    * @returns {string | null}
    */
   function pickWallet(wallets) {
+    if (snapshot.phase === 'busy' && snapshot.wallet !== null) return snapshot.wallet;
     const keys = wallets.map((wallet) => wallet.key);
     const current = snapshot.wallet !== null && keys.includes(snapshot.wallet);
     if (walletChosen && !current) walletChosen = false;
