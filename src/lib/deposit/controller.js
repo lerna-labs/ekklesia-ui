@@ -120,6 +120,7 @@ const VOIDED_BY_BACKEND = new Set(['STAKE_KEY_NOT_SIGNED', 'VALIDITY_TOO_SHORT']
  * @property {UrlFor} urlFor
  * @property {number} networkId
  * @property {string} stakeAddress
+ * @property {string} [preferredWallet] The `window.cardano` key of the wallet to select first, when it is listed and the user has not chosen one.
  * @property {(snapshot: Snapshot) => void} [onStateChange]
  * @property {(result: { state: 'confirmed', txHash: string } | { state: 'expired', txId: string | null }) => void} [onSettled]
  * @property {number} [pollInterval] Milliseconds between reads of the state while an intent settles.
@@ -128,7 +129,7 @@ const VOIDED_BY_BACKEND = new Set(['STAKE_KEY_NOT_SIGNED', 'VALIDITY_TOO_SHORT']
  * @typedef {object} DepositController
  * @property {() => void} start Starts listing wallets and reads the deposit state.
  * @property {() => Promise<void>} reload Reads the deposit state again.
- * @property {() => void} refresh Re-reads `networkId` and `stakeAddress` from the options.
+ * @property {() => void} refresh Re-reads `networkId`, `stakeAddress` and `preferredWallet` from the options.
  * @property {(key: string) => void} selectWallet
  * @property {(checked: boolean) => void} setAcknowledged
  * @property {(value: string) => void} setValue
@@ -321,6 +322,8 @@ export function createDepositController(options) {
   let destroyed = false;
   /** @type {string | null} The intent whose transaction id was last written to `value`. */
   let filledFor = null;
+  /** The user picked the selected wallet; the preference no longer replaces it. */
+  let walletChosen = false;
 
   /** @type {Snapshot} */
   let snapshot = derive({
@@ -710,20 +713,31 @@ export function createDepositController(options) {
     if (!result.ok) update({ message: message(refusalMessage(result)) });
   }
 
+  /**
+   * The wallet to select among those listed: the user's choice if still listed, else the
+   * preferred wallet if listed, else the current one if listed, else the only one, else none.
+   *
+   * @param {import('../wallet/discover.js').WalletInfo[]} wallets
+   * @returns {string | null}
+   */
+  function pickWallet(wallets) {
+    const keys = wallets.map((wallet) => wallet.key);
+    const current = snapshot.wallet !== null && keys.includes(snapshot.wallet);
+    if (walletChosen && !current) walletChosen = false;
+    if (walletChosen) return snapshot.wallet;
+    const preferred = options.preferredWallet;
+    if (typeof preferred === 'string' && keys.includes(preferred)) return preferred;
+    if (current) return snapshot.wallet;
+    return wallets.length === 1 ? wallets[0].key : null;
+  }
+
   return {
     /** Starts listing wallets and reads the deposit state. */
     start() {
       if (destroyed || walletList) return;
       walletList = listWallets(
         (wallets) => {
-          const keys = wallets.map((wallet) => wallet.key);
-          const wallet =
-            snapshot.wallet && keys.includes(snapshot.wallet)
-              ? snapshot.wallet
-              : wallets.length === 1
-                ? wallets[0].key
-                : null;
-          update({ wallets, wallet });
+          update({ wallets, wallet: pickWallet(wallets) });
         },
         { root },
       );
@@ -734,9 +748,11 @@ export function createDepositController(options) {
       if (destroyed || snapshot.phase === 'busy') return;
       if (await load()) update({ message: null });
     },
-    /** Re-reads `networkId` and `stakeAddress` from the options. */
+    /** Re-reads `networkId`, `stakeAddress` and `preferredWallet` from the options. */
     refresh() {
-      update({});
+      const wallet = pickWallet(snapshot.wallets);
+      if (wallet !== snapshot.wallet) connected = null;
+      update({ wallet });
     },
     /** @param {string} key */
     selectWallet(key) {
@@ -744,6 +760,7 @@ export function createDepositController(options) {
         return;
       }
       if (key !== snapshot.wallet) connected = null;
+      walletChosen = true;
       update({ wallet: key });
     },
     /** @param {boolean} checked */

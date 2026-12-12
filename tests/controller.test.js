@@ -679,3 +679,97 @@ describe('package rules at run time', () => {
     expect(methods(backend)).toEqual([`GET ${PATHS.state}`, `GET ${PATHS.state}`]);
   });
 });
+
+describe('the preferred wallet', () => {
+  /** @param {{ preferredWallet?: string }} live Read on use, as a component's props are. */
+  function startLive(live) {
+    const controller = createDepositController({
+      request: createBackend().request,
+      urlFor,
+      networkId: 0,
+      stakeAddress: STAKE_ADDRESS,
+      pollInterval: 5,
+      get preferredWallet() {
+        return live.preferredWallet;
+      },
+    });
+    controllers.push(controller);
+    controller.start();
+    return controller;
+  }
+
+  /** @param {string[]} keys */
+  const installAll = (keys) => {
+    for (const key of keys) install(key, createFakeWallet({ name: key }).wallet);
+  };
+
+  it('selects the preferred wallet among several', async () => {
+    installAll(['a', 'b', 'c']);
+    const controller = start(createBackend(), { preferredWallet: 'b' });
+    await ready(controller);
+    expect(controller.snapshot.wallet).toBe('b');
+  });
+
+  it('falls back to the only wallet when the preferred one is not installed', async () => {
+    installAll(['a']);
+    const controller = start(createBackend(), { preferredWallet: 'zzz' });
+    await ready(controller);
+    expect(controller.snapshot.wallet).toBe('a');
+  });
+
+  it('selects nothing among several when the preferred one is not installed', async () => {
+    installAll(['a', 'b']);
+    const controller = start(createBackend(), { preferredWallet: 'zzz' });
+    await ready(controller);
+    expect(controller.snapshot.wallet).toBeNull();
+  });
+
+  it('keeps an explicit choice over a later list update and a changed preference', async () => {
+    installAll(['a', 'b']);
+    /** @type {{ preferredWallet?: string }} */
+    const live = { preferredWallet: 'a' };
+    const controller = startLive(live);
+    await ready(controller);
+    expect(controller.snapshot.wallet).toBe('a');
+    controller.selectWallet('b');
+    live.preferredWallet = 'a';
+    controller.refresh();
+    expect(controller.snapshot.wallet).toBe('b');
+    install('c', createFakeWallet({ name: 'c' }).wallet);
+    await vi.waitFor(() => expect(controller.snapshot.wallets.length).toBe(3));
+    expect(controller.snapshot.wallet).toBe('b');
+  });
+
+  it('keeps a wallet selected on its own while it is listed, when a second wallet appears', async () => {
+    installAll(['a']);
+    const controller = start(createBackend(), { preferredWallet: 'zzz' });
+    await ready(controller);
+    expect(controller.snapshot.wallet).toBe('a');
+    install('b', createFakeWallet({ name: 'b' }).wallet);
+    await vi.waitFor(() => expect(controller.snapshot.wallets.length).toBe(2));
+    expect(controller.snapshot.wallet).toBe('a');
+  });
+
+  it('applies a changed preference on refresh when nothing was chosen', async () => {
+    installAll(['a', 'b']);
+    /** @type {{ preferredWallet?: string }} */
+    const live = {};
+    const controller = startLive(live);
+    await ready(controller);
+    expect(controller.snapshot.wallet).toBeNull();
+    live.preferredWallet = 'b';
+    controller.refresh();
+    expect(controller.snapshot.wallet).toBe('b');
+  });
+
+  it('still refuses a preferred wallet that does not hold the stake key', async () => {
+    const backend = createBackend();
+    install('a', createFakeWallet({ rewardAddresses: [OTHER_REWARD_HEX] }).wallet);
+    install('b', createFakeWallet().wallet);
+    const controller = start(backend, { preferredWallet: 'a' });
+    await ready(controller);
+    controller.setAcknowledged(true);
+    await controller.pay();
+    expect(controller.snapshot.message?.key).toBe('notProposerWallet');
+  });
+});

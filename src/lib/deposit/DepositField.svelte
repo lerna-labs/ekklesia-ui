@@ -11,6 +11,7 @@
    * @property {import('./controller.js').UrlFor} urlFor
    * @property {number} networkId 0 for a test network, 1 for mainnet.
    * @property {string} stakeAddress The session's stake address.
+   * @property {string} [preferredWallet] The `window.cardano` key of the wallet to select first, such as the one the proposer signed in with. Used when it is installed and the user has not chosen a wallet.
    * @property {string} [value] The deposit transaction hash: entered, chosen from the confirmed deposits, or a wallet deposit's transaction id, set once the intent is submitted or on chain and when it is confirmed. Bindable.
    * @property {string} [proposalId] The proposal being edited; absent for a new proposal. A confirmed payment on it is tagged "This proposal", and one on another draft proposal "In use".
    * @property {boolean} [disabled]
@@ -25,6 +26,7 @@
     urlFor,
     networkId,
     stakeAddress,
+    preferredWallet = undefined,
     value = $bindable(''),
     proposalId = undefined,
     disabled = false,
@@ -47,6 +49,9 @@
     },
     get stakeAddress() {
       return stakeAddress;
+    },
+    get preferredWallet() {
+      return preferredWallet;
     },
     onStateChange: (snapshot) => onStateChange?.(snapshot),
     onSettled: (result) => onSettled?.(result),
@@ -144,6 +149,7 @@
     // The controller reads these on use; a change re-derives what it offers.
     void networkId;
     void stakeAddress;
+    void preferredWallet;
     untrack(() => controller.refresh());
   });
 </script>
@@ -250,7 +256,7 @@
 <dialog
   bind:this={dialog}
   aria-labelledby="{uid}-confirmed"
-  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-lg space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
+  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-2xl space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
   onclose={() => void restoreFocus()}
 >
   <h2 id="{uid}-confirmed" class="font-medium">{L.confirmedDepositsHeading}</h2>
@@ -283,7 +289,7 @@
 <dialog
   bind:this={clearDialog}
   aria-labelledby="{uid}-clear"
-  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-lg space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
+  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-2xl space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
   onclose={() => void restoreClearFocus()}
 >
   <h2 id="{uid}-clear" class="font-medium">{L.clearTitle}</h2>

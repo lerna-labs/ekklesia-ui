@@ -80,6 +80,15 @@ async function openDialog(target) {
   return /** @type {HTMLDialogElement} */ (target.querySelector('dialog'));
 }
 
+/** @param {HTMLElement} target */
+function walletDialogOf(target) {
+  return /** @type {HTMLDialogElement} */ (
+    [...target.querySelectorAll('dialog')].find(
+      (d) => d.querySelector('h2')?.textContent === defaultLabels.chooseWallet,
+    )
+  );
+}
+
 afterEach(() => {
   vi.useRealTimers();
   for (const component of mounted) unmount(component);
@@ -236,20 +245,131 @@ describe('DepositField', () => {
     expect(button(dialog, defaultLabels.pay)?.disabled).toBe(false);
   });
 
-  it('offers a choice of wallets in the dialog when there is more than one', async () => {
+  it('shows only the wallet line when one wallet is installed', async () => {
     install('a', createFakeWallet({ name: 'Alpha' }).wallet);
-    install('b', createFakeWallet({ name: 'Beta' }).wallet);
     const target = render(DepositField, props(createBackend()));
     await settled(target);
     const dialog = await openDialog(target);
-    const radios = [...dialog.querySelectorAll('input[type="radio"]')];
-    expect(radios.map((r) => r.closest('label')?.textContent?.trim())).toEqual(['Alpha', 'Beta']);
+    expect(dialog.textContent).toContain('Wallet: Alpha');
+    expect(button(dialog, defaultLabels.changeWallet)).toBeUndefined();
+    expect(button(dialog, defaultLabels.chooseWallet)).toBeUndefined();
+  });
+
+  it('shows the preferred wallet selected with a change button when several are installed', async () => {
+    install('a', createFakeWallet({ name: 'Alpha' }).wallet);
+    install('b', createFakeWallet({ name: 'Beta' }).wallet);
+    const target = render(DepositField, props(createBackend(), { preferredWallet: 'b' }));
+    await settled(target);
+    const dialog = await openDialog(target);
+    expect(dialog.textContent).toContain('Wallet: Beta');
+    expect(button(dialog, defaultLabels.changeWallet)).toBeDefined();
+    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
+    flushSync();
+    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(false);
+  });
+
+  it('asks for a choice, and keeps paying disabled, when several are installed and none is preferred', async () => {
+    install('a', createFakeWallet({ name: 'Alpha' }).wallet);
+    install('b', createFakeWallet({ name: 'Beta' }).wallet);
+    const target = render(DepositField, props(createBackend(), { preferredWallet: 'missing' }));
+    await settled(target);
+    const dialog = await openDialog(target);
+    expect(dialog.textContent).toContain(defaultLabels.noWalletChosen);
+    expect(button(dialog, defaultLabels.chooseWallet)).toBeDefined();
+    expect(button(dialog, defaultLabels.changeWallet)).toBeUndefined();
     /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
     flushSync();
     expect(button(dialog, defaultLabels.pay)?.disabled).toBe(true);
-    /** @type {HTMLInputElement} */ (radios[1]).click();
+  });
+
+  it('chooses a wallet in a second dialog that closes alone, with focus moving in and back', async () => {
+    install('a', createFakeWallet({ name: 'Alpha' }).wallet);
+    install('b', createFakeWallet({ name: 'Beta' }).wallet);
+    const target = render(DepositField, props(createBackend(), { preferredWallet: 'a' }));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const change = /** @type {HTMLButtonElement} */ (button(dialog, defaultLabels.changeWallet));
+    change.focus();
+    change.click();
+    await flush();
     flushSync();
-    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(false);
+    const second = walletDialogOf(target);
+    expect(second.open).toBe(true);
+    const heading = second.querySelector(`#${second.getAttribute('aria-labelledby')}`);
+    expect(heading?.textContent).toBe(defaultLabels.chooseWallet);
+    const items = [...second.querySelectorAll('li button')];
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Alpha', 'Beta']);
+    expect(items.map((i) => i.getAttribute('aria-current'))).toEqual(['true', null]);
+    expect(document.activeElement).toBe(items[0]);
+    /** @type {HTMLButtonElement} */ (items[1]).click();
+    flushSync();
+    await flush();
+    expect(second.open).toBe(false);
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain('Wallet: Beta');
+    expect(document.activeElement).toBe(button(dialog, defaultLabels.changeWallet));
+  });
+
+  it('disables the change button and the wallet list while a payment is in progress', async () => {
+    const fake = createFakeWallet({ name: 'Alpha' });
+    fake.api.signTx.mockImplementation(() => new Promise(() => {}));
+    install('a', fake.wallet);
+    install('b', createFakeWallet({ name: 'Beta' }).wallet);
+    const target = render(DepositField, props(createBackend(), { preferredWallet: 'a' }));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const change = /** @type {HTMLButtonElement} */ (button(dialog, defaultLabels.changeWallet));
+    expect(change.disabled).toBe(false);
+    change.click();
+    await flush();
+    flushSync();
+    const second = walletDialogOf(target);
+    expect([...second.querySelectorAll('li button')].some((b) => b.disabled)).toBe(false);
+    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
+    flushSync();
+    button(dialog, defaultLabels.pay)?.click();
+    await vi.waitFor(() => expect(fake.api.signTx).toHaveBeenCalled());
+    flushSync();
+    expect(change.disabled).toBe(true);
+    const items = [...second.querySelectorAll('li button')];
+    expect(items.length).toBe(2);
+    expect(items.every((b) => /** @type {HTMLButtonElement} */ (b).disabled)).toBe(true);
+  });
+
+  it('leaves the pay dialog open and the choice unchanged when the second dialog is dismissed', async () => {
+    install('a', createFakeWallet({ name: 'Alpha' }).wallet);
+    install('b', createFakeWallet({ name: 'Beta' }).wallet);
+    const target = render(DepositField, props(createBackend(), { preferredWallet: 'a' }));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const change = /** @type {HTMLButtonElement} */ (button(dialog, defaultLabels.changeWallet));
+    const second = walletDialogOf(target);
+    change.click();
+    await flush();
+    const cancel = new Event('cancel', { cancelable: true });
+    second.dispatchEvent(cancel);
+    expect(dialog.open).toBe(true);
+    button(second, defaultLabels.closeDialog)?.click();
+    flushSync();
+    await flush();
+    expect(second.open).toBe(false);
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain('Wallet: Alpha');
+    expect(document.activeElement).toBe(change);
+  });
+
+  it('starts with the preferred wallet selected and follows a changed preference until the user chooses', async () => {
+    install('a', createFakeWallet({ name: 'Alpha' }).wallet);
+    install('b', createFakeWallet({ name: 'Beta' }).wallet);
+    const p = reactiveProps(props(createBackend(), { preferredWallet: 'a' }));
+    const target = render(DepositField, p);
+    await settled(target);
+    expect(target.textContent).toContain('Wallet: Alpha');
+    p.preferredWallet = 'b';
+    flushSync();
+    await flush();
+    flushSync();
+    expect(target.textContent).toContain('Wallet: Beta');
   });
 
   it('dismisses the dialog before confirming with nothing started, and returns focus to the button', async () => {
@@ -873,8 +993,7 @@ describe('keyboard operation', () => {
     expect(describeControl(document.activeElement)).toBe('input:checkbox');
     expect(tabOrder().map(describeControl)).toEqual([
       'input:checkbox',
-      'input:radio',
-      'input:radio',
+      defaultLabels.chooseWallet,
       defaultLabels.closeDialog,
     ]);
     const box = /** @type {HTMLInputElement} */ (document.activeElement);
@@ -882,12 +1001,15 @@ describe('keyboard operation', () => {
     flushSync();
     expect(box.checked).toBe(true);
     // A wallet is not chosen yet, so the confirm button stays out of the order.
-    /** @type {HTMLInputElement} */ (tab()).click();
+    /** @type {HTMLElement} */ (tab()).click();
+    await flush();
     flushSync();
+    /** @type {HTMLButtonElement} */ (walletDialogOf(target).querySelector('li button')).click();
+    flushSync();
+    await flush();
     expect(tabOrder().map(describeControl)).toEqual([
       'input:checkbox',
-      'input:radio',
-      'input:radio',
+      defaultLabels.changeWallet,
       defaultLabels.pay,
       defaultLabels.closeDialog,
     ]);
