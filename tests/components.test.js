@@ -528,7 +528,7 @@ describe('DepositField', () => {
         expect(document.activeElement).toBe(opener);
 
         dialog = await openClear(target);
-        // Escape closes a modal dialog through close(); jsdom has no key handling of its own.
+        // Escape closes a modal dialog through close(); happy-dom has no key handling of its own.
         dialog.close();
         flushSync();
         await flush();
@@ -648,26 +648,43 @@ describe('WalletDeposit', () => {
     expect(region?.getAttribute('aria-live')).toBe('polite');
   });
 
-  it('shows the transaction id and the comparison note in the dialog while the wallet signs', async () => {
-    const fake = createFakeWallet();
-    install('fake', fake.wallet);
-    /** @type {string | null} */
-    let onScreen = null;
-    const target = render(WalletDeposit, props(createBackend()));
-    await settled(target);
-    fake.api.signTx.mockImplementation(async () => {
+  it.each([
+    [
+      'a treasury donation',
+      { treasuryDonation: '1000000000', depositAmount: null, depositAddress: null },
+      ['1000 ada'],
+    ],
+    [
+      'a payment',
+      { treasuryDonation: null, depositAmount: '5500000', depositAddress: 'addr_test1payee' },
+      ['5.5 ada', 'addr_test1payee'],
+    ],
+  ])(
+    'shows the transaction id, the comparison note and %s in the dialog when the wallet is asked to sign',
+    async (_name, requirement, shown) => {
+      const fake = createFakeWallet();
+      install('fake', fake.wallet);
+      /** @type {string | null} */
+      let onScreen = null;
+      const backend = createBackend();
+      backend.state.requirement = requirement;
+      const target = render(WalletDeposit, props(backend));
+      await settled(target);
+      fake.api.signTx.mockImplementation(async () => {
+        flushSync();
+        onScreen = target.querySelector('dialog')?.textContent ?? null;
+        return 'a100';
+      });
+      const dialog = await openDialog(target);
+      /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
       flushSync();
-      onScreen = target.querySelector('dialog')?.textContent ?? null;
-      return 'a100';
-    });
-    const dialog = await openDialog(target);
-    /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]')).click();
-    flushSync();
-    button(dialog, defaultLabels.pay)?.click();
-    await vi.waitFor(() => expect(fake.api.signTx).toHaveBeenCalled());
-    expect(onScreen).toContain(TX_ID);
-    expect(onScreen).toContain(defaultLabels.compareInWallet);
-  });
+      button(dialog, defaultLabels.pay)?.click();
+      await vi.waitFor(() => expect(fake.api.signTx).toHaveBeenCalled());
+      expect(onScreen).toContain(TX_ID);
+      expect(onScreen).toContain(defaultLabels.compareInWallet);
+      for (const text of shown) expect(onScreen).toContain(text);
+    },
+  );
 });
 
 describe('retry countdown', () => {

@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { createDepositController } from './controller.js';
   import { defaultLabels } from './labels.js';
-  import { formatLabel } from './format.js';
+  import { formatAda, formatLabel } from './format.js';
 
   /**
    * @typedef {object} Props
@@ -70,6 +70,15 @@
   const L = $derived({ ...defaultLabels, ...labels });
   const busy = $derived(snap.phase === 'busy');
   const acknowledgement = $derived(snap.deposit?.acknowledgement ?? null);
+  const donation = $derived(snap.deposit?.requirement.treasuryDonation ?? null);
+  const payment = $derived(
+    snap.deposit?.requirement.depositAmount && snap.deposit.requirement.depositAddress
+      ? {
+          amount: snap.deposit.requirement.depositAmount,
+          address: snap.deposit.requirement.depositAddress,
+        }
+      : null,
+  );
   const selected = $derived(snap.wallets.find((wallet) => wallet.key === snap.wallet) ?? null);
   const showWalletPath = $derived(snap.walletPath.available || snap.intentLive || busy);
   const canOpen = $derived(
@@ -244,6 +253,31 @@
 >
   <h2 id="{uid}-dialog" class="font-medium">{L.dialogTitle}</h2>
 
+  {#if donation || payment}
+    <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      {#if donation}
+        <dt>{L.donationAmount}</dt>
+        <dd>
+          <span class="select-all">{formatLabel(L.amountAda, { ada: formatAda(donation) })}</span>
+        </dd>
+      {/if}
+      {#if payment}
+        <dt>{L.paymentAmount}</dt>
+        <dd>
+          <span class="select-all"
+            >{formatLabel(L.amountAda, { ada: formatAda(payment.amount) })}</span
+          >
+        </dd>
+        <dt>{L.paymentAddress}</dt>
+        <dd><code class="font-mono break-all select-all">{payment.address}</code></dd>
+      {/if}
+    </dl>
+  {/if}
+
+  {#if showTxId}
+    {@render transactionId()}
+  {/if}
+
   {#if acknowledgement}
     <div
       class="border-border bg-muted max-h-64 overflow-y-auto rounded-md border p-3 whitespace-pre-line"
@@ -283,10 +317,6 @@
     </fieldset>
   {:else if selected}
     <p>{formatLabel(L.selectedWallet, { name: selected.name })}</p>
-  {/if}
-
-  {#if showTxId}
-    {@render transactionId()}
   {/if}
 
   <p
