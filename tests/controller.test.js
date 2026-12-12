@@ -496,7 +496,11 @@ describe('the hash field while the transaction settles', () => {
     setIntent(backend, 'submitted');
     await vi.waitFor(() => expect(controller.snapshot.value).toBe(TX_ID));
     controller.setValue('');
-    await vi.waitFor(() => expect(backend.calls.length).toBeGreaterThan(5));
+    const readsBefore = backend.calls.length;
+    await vi.waitFor(() => expect(backend.calls.length).toBeGreaterThan(readsBefore));
+    await flush();
+    expect(controller.snapshot.intent?.state).toBe('submitted');
+    expect(controller.snapshot.value).toBe('');
     setIntent(backend, 'on_chain');
     await vi.waitFor(() => expect(controller.snapshot.intent?.state).toBe('on_chain'));
     expect(controller.snapshot.value).toBe('');
