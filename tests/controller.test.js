@@ -242,8 +242,10 @@ describe('the wallet path', () => {
     backend.state.intent = { ...backend.state.intent, state: 'on_chain' };
     await flush();
     backend.state.intent = { ...backend.state.intent, state: 'confirmed' };
-    await vi.waitFor(() => expect(controller.snapshot.value).toBe(TX_ID));
-    expect(onSettled).toHaveBeenCalledWith({ state: 'confirmed', txHash: TX_ID });
+    await vi.waitFor(() =>
+      expect(onSettled).toHaveBeenCalledWith({ state: 'confirmed', txHash: TX_ID }),
+    );
+    expect(controller.snapshot.value).toBe(TX_ID);
     expect(controller.snapshot.message).toEqual({
       key: 'confirmed',
       kind: 'notice',
@@ -424,6 +426,83 @@ describe('the wallet path', () => {
     );
     expect(controller.snapshot.message?.key).toBe('expired');
     expect(controller.snapshot.canPay).toBe(true);
+    expect(controller.snapshot.value).toBe('');
+  });
+});
+
+describe('the hash field while the transaction settles', () => {
+  /** @param {ReturnType<typeof createBackend>} backend @param {string} state */
+  const setIntent = (backend, state) => {
+    backend.state.intent = { ...backend.state.intent, state };
+  };
+
+  it('is empty while prepare and signing are under way', async () => {
+    const { fake, controller } = await armed();
+    /** @type {string[]} */
+    const seen = [];
+    controller.subscribe((s) => seen.push(s.value));
+    fake.api.signTx.mockImplementation(async () => {
+      seen.push(`signing:${controller.snapshot.value}`);
+      return WITNESS_SET;
+    });
+    await controller.pay();
+    expect(seen).toContain('signing:');
+    expect(seen.filter((v) => v !== '' && v !== 'signing:')).toEqual([]);
+    expect(controller.snapshot.intent?.state).toBe('submitting');
+    expect(controller.snapshot.value).toBe('');
+  });
+
+  it('is filled on submitted, kept on on_chain, and unchanged on confirmed', async () => {
+    const { backend, controller, onSettled } = await armed();
+    await controller.pay();
+    setIntent(backend, 'submitted');
+    await vi.waitFor(() => expect(controller.snapshot.value).toBe(TX_ID));
+    expect(onSettled).not.toHaveBeenCalled();
+    setIntent(backend, 'on_chain');
+    await vi.waitFor(() => expect(controller.snapshot.intent?.state).toBe('on_chain'));
+    expect(controller.snapshot.value).toBe(TX_ID);
+    setIntent(backend, 'confirmed');
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(controller.snapshot.value).toBe(TX_ID);
+    expect(onSettled).toHaveBeenCalledWith({ state: 'confirmed', txHash: TX_ID });
+  });
+
+  it('is cleared on expired when it still holds the intent id', async () => {
+    const { backend, controller, onSettled } = await armed();
+    await controller.pay();
+    setIntent(backend, 'submitted');
+    await vi.waitFor(() => expect(controller.snapshot.value).toBe(TX_ID));
+    setIntent(backend, 'expired');
+    await vi.waitFor(() =>
+      expect(onSettled).toHaveBeenCalledWith({ state: 'expired', txId: TX_ID }),
+    );
+    expect(controller.snapshot.value).toBe('');
+  });
+
+  it('is kept on expired when the value has since changed', async () => {
+    const { backend, controller, onSettled } = await armed();
+    await controller.pay();
+    setIntent(backend, 'submitted');
+    await vi.waitFor(() => expect(controller.snapshot.value).toBe(TX_ID));
+    controller.setValue(hash(0x55));
+    setIntent(backend, 'expired');
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    expect(controller.snapshot.value).toBe(hash(0x55));
+  });
+
+  it('is not written again for the same intent after the user changes it', async () => {
+    const { backend, controller } = await armed();
+    await controller.pay();
+    setIntent(backend, 'submitted');
+    await vi.waitFor(() => expect(controller.snapshot.value).toBe(TX_ID));
+    controller.setValue('');
+    const readsBefore = backend.calls.length;
+    await vi.waitFor(() => expect(backend.calls.length).toBeGreaterThan(readsBefore));
+    await flush();
+    expect(controller.snapshot.intent?.state).toBe('submitted');
+    expect(controller.snapshot.value).toBe('');
+    setIntent(backend, 'on_chain');
+    await vi.waitFor(() => expect(controller.snapshot.intent?.state).toBe('on_chain'));
     expect(controller.snapshot.value).toBe('');
   });
 });
