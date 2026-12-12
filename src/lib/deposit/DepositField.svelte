@@ -87,7 +87,7 @@
     const ids = deposit?.confirmedDepositDrafts[txHash];
     if (!ids) return '';
     if (proposalId !== undefined && ids.includes(proposalId)) return L.tagThisProposal;
-    return ids.some((id) => id !== proposalId) ? L.tagInUse : '';
+    return ids.length > 0 ? L.tagInUse : '';
   }
 
   async function openDialog() {

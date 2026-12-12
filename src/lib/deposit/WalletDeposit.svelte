@@ -76,7 +76,6 @@
     !disabled &&
       snap.phase === 'ready' &&
       snap.walletPath.available &&
-      snap.wallets.length > 0 &&
       snap.value === '' &&
       (!snap.intentLive || snap.intent?.state === 'prepared'),
   );
