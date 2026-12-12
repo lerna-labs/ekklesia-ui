@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { flushSync, mount, unmount } from 'svelte';
 import { parse } from 'svelte/compiler';
+import { reactiveProps } from './reactive.svelte.js';
 import {
   DepositField,
   RETRY_MARGIN_MS,
@@ -371,17 +372,261 @@ describe('DepositField', () => {
     expect(target.textContent).toContain(defaultLabels.hashSet);
   });
 
-  it('puts a chosen confirmed deposit into the value', async () => {
-    const backend = createBackend();
-    backend.state.confirmedDeposits = [{ txHash: hash(0x31) }];
-    const target = render(DepositField, props(backend));
-    await settled(target);
-    button(target, `Use ${hash(0x31)}`)?.click();
-    flushSync();
-    const input = /** @type {HTMLInputElement} */ (target.querySelector('input[type="text"]'));
-    expect(input.value).toBe(hash(0x31));
-    const chosen = button(target, `${hash(0x31)} (in use)`);
-    expect(chosen?.getAttribute('aria-pressed')).toBe('true');
+  describe('confirmed payments and clearing', () => {
+    /** @param {Record<string, any>[]} entries */
+    const withConfirmed = (entries) => {
+      const backend = createBackend();
+      backend.state.confirmedDeposits = entries;
+      return backend;
+    };
+    /** @param {HTMLElement} target */
+    const input = (target) =>
+      /** @type {HTMLInputElement} */ (target.querySelector('input[type="text"]'));
+    /** @param {HTMLElement} target */
+    const listDialog = (target) =>
+      /** @type {HTMLDialogElement} */ (
+        target.querySelector('dialog[aria-labelledby$="-confirmed"]')
+      );
+
+    it('offers the confirmed payments only when the hash is empty, no intent is live and the field is enabled', async () => {
+      const entries = [{ txHash: hash(0x31) }];
+      const label = defaultLabels.useConfirmedPayment;
+
+      let target = render(DepositField, props(withConfirmed(entries)));
+      await settled(target);
+      expect(button(target, label)).toBeDefined();
+      input(target).value = hash(0x12);
+      input(target).dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      expect(button(target, label)).toBeUndefined();
+
+      target = render(DepositField, props(withConfirmed([])));
+      await settled(target);
+      expect(button(target, label)).toBeUndefined();
+
+      target = render(DepositField, props(withConfirmed(entries), { disabled: true }));
+      await settled(target);
+      expect(button(target, label)).toBeUndefined();
+
+      const live = withConfirmed(entries);
+      live.state.intent = { id: 'intent-1', state: 'prepared', txId: TX_ID };
+      target = render(DepositField, props(live));
+      await settled(target);
+      expect(button(target, label)).toBeUndefined();
+    });
+
+    it('tags a payment on this proposal, on another draft proposal, or on none', async () => {
+      const backend = withConfirmed([
+        { txHash: hash(0x31), draftProposalIds: ['p-1'] },
+        { txHash: hash(0x32), draftProposalIds: ['p-2'] },
+        { txHash: hash(0x33), draftProposalIds: [] },
+        { txHash: hash(0x34) },
+        { txHash: hash(0x35), draftProposalIds: 'p-1' },
+        { txHash: hash(0x36), draftProposalIds: ['p-2', 'p-1'] },
+      ]);
+      const target = render(DepositField, props(backend, { proposalId: 'p-1' }));
+      await settled(target);
+      const rows = [...listDialog(target).querySelectorAll('li button')].map((b) =>
+        [...b.querySelectorAll('span')].map((span) => span.textContent?.trim()),
+      );
+      expect(rows).toEqual([
+        [hash(0x31), 'This proposal'],
+        [hash(0x32), 'In use'],
+        [hash(0x33)],
+        [hash(0x34)],
+        [hash(0x35)],
+        [hash(0x36), 'This proposal'],
+      ]);
+    });
+
+    it('tags a payment on any draft proposal as in use for a new proposal', async () => {
+      const backend = withConfirmed([{ txHash: hash(0x31), draftProposalIds: ['p-2'] }]);
+      const target = render(DepositField, props(backend));
+      await settled(target);
+      expect(listDialog(target).querySelector('li button')?.textContent).toContain(
+        defaultLabels.tagInUse,
+      );
+    });
+
+    it('opens a labelled dialog with focus inside, and dismissing it returns focus to the button', async () => {
+      const target = render(DepositField, props(withConfirmed([{ txHash: hash(0x31) }])));
+      await settled(target);
+      const opener = /** @type {HTMLButtonElement} */ (
+        button(target, defaultLabels.useConfirmedPayment)
+      );
+      opener.focus();
+      opener.click();
+      await flush();
+      flushSync();
+      const dialog = listDialog(target);
+      expect(dialog.open).toBe(true);
+      expect(dialog.querySelector('h2')?.textContent).toBe(defaultLabels.confirmedDepositsHeading);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      button(/** @type {any} */ (dialog), defaultLabels.closeDialog)?.click();
+      flushSync();
+      await flush();
+      expect(dialog.open).toBe(false);
+      expect(document.activeElement).toBe(opener);
+      expect(input(target).value).toBe('');
+    });
+
+    it('fills the hash and closes the dialog when a payment is chosen, moving focus to the field', async () => {
+      const target = render(DepositField, props(withConfirmed([{ txHash: hash(0x31) }])));
+      await settled(target);
+      button(target, defaultLabels.useConfirmedPayment)?.click();
+      await flush();
+      flushSync();
+      const dialog = listDialog(target);
+      /** @type {HTMLButtonElement} */ (dialog.querySelector('li button')).click();
+      flushSync();
+      await flush();
+      flushSync();
+      expect(dialog.open).toBe(false);
+      expect(input(target).value).toBe(hash(0x31));
+      expect(button(target, defaultLabels.useConfirmedPayment)).toBeUndefined();
+      expect(document.activeElement).toBe(input(target));
+    });
+
+    describe('clearing the hash', () => {
+      /** @param {HTMLElement} target */
+      const clearDialog = (target) =>
+        /** @type {HTMLDialogElement} */ (
+          target.querySelector('dialog[aria-labelledby$="-clear"]')
+        );
+      /** @param {HTMLElement} target */
+      async function openClear(target) {
+        button(target, defaultLabels.clearHash)?.click();
+        await flush();
+        flushSync();
+        return clearDialog(target);
+      }
+
+      it('asks first, showing the hash and the warning, with focus on Cancel', async () => {
+        const backend = createBackend();
+        const target = render(DepositField, props(backend, { value: hash(0x12) }));
+        await settled(target);
+        expect(clearDialog(target).open).toBe(false);
+        const dialog = await openClear(target);
+        expect(dialog.open).toBe(true);
+        expect(input(target).value).toBe(hash(0x12));
+        expect(dialog.querySelector('h2')?.textContent).toBe(defaultLabels.clearTitle);
+        expect(dialog.querySelector('code')?.textContent).toBe(hash(0x12));
+        expect(dialog.textContent).toContain(defaultLabels.clearWarning);
+        expect(document.activeElement?.textContent?.trim()).toBe(defaultLabels.clearCancel);
+      });
+
+      it('leaves the value unchanged on Cancel and on Escape, and returns focus to Clear', async () => {
+        const target = render(DepositField, props(createBackend(), { value: hash(0x12) }));
+        await settled(target);
+        const opener = /** @type {HTMLButtonElement} */ (button(target, defaultLabels.clearHash));
+        let dialog = await openClear(target);
+        button(/** @type {any} */ (dialog), defaultLabels.clearCancel)?.click();
+        flushSync();
+        await flush();
+        expect(dialog.open).toBe(false);
+        expect(input(target).value).toBe(hash(0x12));
+        expect(document.activeElement).toBe(opener);
+
+        dialog = await openClear(target);
+        // Escape closes a modal dialog through close(); jsdom has no key handling of its own.
+        dialog.close();
+        flushSync();
+        await flush();
+        expect(input(target).value).toBe(hash(0x12));
+        expect(document.activeElement).toBe(opener);
+      });
+
+      it('clears the hash only on confirming, without calling the backend, and focuses the field', async () => {
+        const backend = createBackend();
+        const target = render(DepositField, props(backend, { value: hash(0x12) }));
+        await settled(target);
+        const calls = backend.calls.length;
+        const dialog = await openClear(target);
+        button(/** @type {any} */ (dialog), defaultLabels.clearConfirm)?.click();
+        flushSync();
+        await flush();
+        flushSync();
+        expect(dialog.open).toBe(false);
+        expect(input(target).value).toBe('');
+        expect(document.activeElement).toBe(input(target));
+        expect(button(target, defaultLabels.clearHash)).toBeUndefined();
+        expect(backend.calls.length).toBe(calls);
+      });
+    });
+
+    it('changes nothing when a payment is chosen after the field has been filled by other means', async () => {
+      const target = render(DepositField, props(withConfirmed([{ txHash: hash(0x31) }])));
+      await settled(target);
+      button(target, defaultLabels.useConfirmedPayment)?.click();
+      await flush();
+      flushSync();
+      const dialog = listDialog(target);
+      input(target).value = hash(0x12);
+      input(target).dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      /** @type {HTMLButtonElement} */ (dialog.querySelector('li button')).click();
+      flushSync();
+      await flush();
+      expect(dialog.open).toBe(false);
+      expect(input(target).value).toBe(hash(0x12));
+    });
+
+    it('changes nothing when the clear is confirmed after the field has become disabled', async () => {
+      const shared = reactiveProps({
+        ...props(createBackend()),
+        value: hash(0x12),
+        disabled: false,
+      });
+      const target = render(DepositField, shared);
+      await settled(target);
+      button(target, defaultLabels.clearHash)?.click();
+      await flush();
+      flushSync();
+      const dialog = /** @type {HTMLDialogElement} */ (
+        target.querySelector('dialog[aria-labelledby$="-clear"]')
+      );
+      expect(dialog.open).toBe(true);
+      shared.disabled = true;
+      flushSync();
+      button(/** @type {any} */ (dialog), defaultLabels.clearConfirm)?.click();
+      flushSync();
+      await flush();
+      expect(dialog.open).toBe(false);
+      expect(input(target).value).toBe(hash(0x12));
+    });
+
+    it('keeps showing the hash being cleared while the dialog closes', async () => {
+      const target = render(DepositField, props(createBackend(), { value: hash(0x12) }));
+      await settled(target);
+      button(target, defaultLabels.clearHash)?.click();
+      await flush();
+      flushSync();
+      const dialog = /** @type {HTMLDialogElement} */ (
+        target.querySelector('dialog[aria-labelledby$="-clear"]')
+      );
+      button(/** @type {any} */ (dialog), defaultLabels.clearConfirm)?.click();
+      flushSync();
+      await flush();
+      flushSync();
+      expect(input(target).value).toBe('');
+      expect(dialog.querySelector('code')?.textContent).toBe(hash(0x12));
+    });
+
+    it('shows Clear only for a value, with no live intent and an enabled field', async () => {
+      let target = render(DepositField, props(createBackend()));
+      await settled(target);
+      expect(button(target, defaultLabels.clearHash)).toBeUndefined();
+
+      target = render(DepositField, props(createBackend(), { value: hash(0x12), disabled: true }));
+      await settled(target);
+      expect(button(target, defaultLabels.clearHash)).toBeUndefined();
+
+      const live = createBackend();
+      live.state.intent = { id: 'intent-1', state: 'submitted', txId: TX_ID };
+      target = render(DepositField, props(live, { value: hash(0x12) }));
+      await settled(target);
+      expect(button(target, defaultLabels.clearHash)).toBeUndefined();
+    });
   });
 
   it('uses the labels it is given', async () => {

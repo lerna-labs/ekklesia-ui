@@ -87,6 +87,7 @@ const VOIDED_BY_BACKEND = new Set(['STAKE_KEY_NOT_SIGNED', 'VALIDITY_TOO_SHORT']
  * @property {string | null} invalidHereafterTime UTC time at which the `invalidHereafter` slot begins.
  * @property {Acknowledgement | null} acknowledgement
  * @property {string[]} confirmedDeposits
+ * @property {Record<string, string[]>} confirmedDepositDrafts Per transaction hash in `confirmedDeposits`, the ids of the proposer's own draft proposals that use it. A hash has no entry when the backend gave no valid list for it.
  *
  * @typedef {object} Intent
  * @property {string} id
@@ -192,6 +193,30 @@ function readUtcTime(value) {
   return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) + 'Z' !== value ? null : value;
 }
 
+/**
+ * Maps each valid transaction hash to its `draftProposalIds`, where that is an array of strings.
+ *
+ * @param {any[]} entries
+ * @returns {Record<string, string[]>}
+ */
+function readDraftIds(entries) {
+  /** @type {Record<string, string[]>} */
+  const found = {};
+  for (const entry of entries) {
+    const ids = entry?.draftProposalIds;
+    if (
+      !isTxHash(entry?.txHash) ||
+      !Array.isArray(ids) ||
+      !ids.every((id) => typeof id === 'string')
+    ) {
+      continue;
+    }
+    const hash = entry.txHash.toLowerCase();
+    if (!Object.hasOwn(found, hash)) found[hash] = [...ids];
+  }
+  return found;
+}
+
 /** @param {unknown} value */
 function readSlot(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -249,6 +274,7 @@ function readDepositState(data) {
     invalidBeforeTime: readUtcTime(data?.invalidBeforeTime),
     invalidHereafterTime: readUtcTime(data?.invalidHereafterTime),
     acknowledgement: readAcknowledgement(data?.acknowledgement),
+    confirmedDepositDrafts: readDraftIds(confirmed),
     confirmedDeposits: [
       ...new Set(
         confirmed

@@ -25,8 +25,15 @@ const english = {
   hashLocked: 'The hash cannot be changed while a wallet transaction is in progress.',
 
   confirmedDepositsHeading: 'Confirmed payments not yet used by a published proposal',
-  useDeposit: 'Use {txHash}',
-  depositInUse: '{txHash} (in use)',
+  useConfirmedPayment: 'Use a confirmed payment',
+  tagThisProposal: 'This proposal',
+  tagInUse: 'In use',
+  clearHash: 'Clear',
+  clearTitle: 'Clear the transaction hash?',
+  clearWarning:
+    'Clearing removes this hash from the proposal. The proposal cannot be submitted until a transaction hash is entered again.',
+  clearCancel: 'Cancel',
+  clearConfirm: 'Clear the hash',
 
   hashInput: 'Transaction hash',
   depositCode: 'Message identifier',
@@ -44,14 +51,14 @@ const english = {
   signing: 'Waiting for your signature in the wallet.',
   witnessing: 'Sending your signature.',
   cancelling: 'Cancelling the prepared transaction.',
-  prepared: 'A payment transaction is prepared and not yet signed.',
+  prepared: 'A transaction is prepared and not yet signed.',
 
   state_submitting: 'being submitted',
   state_submitted: 'submitted, waiting for a block',
   state_on_chain: 'in a block, waiting for confirmations',
 
-  confirmed: 'The payment is confirmed.',
-  expired: 'The payment transaction did not land on chain. You can start again.',
+  confirmed: 'The transaction is confirmed.',
+  expired: 'The transaction did not land on chain. You can start again.',
   declined: 'The request was declined in the wallet. Nothing was sent. You can try again.',
   walletUnsupported:
     'This wallet could not sign this transaction, so it does not support this payment. Enter the hash of a payment transaction made another way instead.',

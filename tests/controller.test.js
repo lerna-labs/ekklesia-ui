@@ -160,6 +160,24 @@ describe('reading the state', () => {
     expect(controller.snapshot.intentLive).toBe(false);
   });
 
+  it('reads the draft proposal ids of each confirmed deposit, and only valid lists', async () => {
+    const backend = createBackend();
+    backend.state.confirmedDeposits = [
+      { txHash: hash(0x31), draftProposalIds: ['p-1', 'p-2'] },
+      { txHash: hash(0x32), draftProposalIds: [] },
+      { txHash: hash(0x33) },
+      { txHash: hash(0x34), draftProposalIds: 'p-1' },
+      { txHash: hash(0x35), draftProposalIds: ['p-1', 7] },
+    ];
+    const controller = start(backend);
+    await ready(controller);
+    expect(controller.snapshot.deposit?.confirmedDepositDrafts).toEqual({
+      [hash(0x31)]: ['p-1', 'p-2'],
+      [hash(0x32)]: [],
+    });
+    expect(controller.snapshot.deposit?.confirmedDeposits).toHaveLength(5);
+  });
+
   it('offers each unused confirmed deposit as the value', async () => {
     const backend = createBackend();
     backend.state.confirmedDeposits = [{ txHash: hash(0x31) }, { txHash: hash(0x32) }];
