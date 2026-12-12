@@ -7,6 +7,8 @@ export default defineConfig({
   resolve: { conditions: ['browser'] },
   test: {
     environment: 'happy-dom',
+    // Node 25 and later define a global localStorage that hides happy-dom's; this turns it off.
+    execArgv: ['--no-experimental-webstorage'],
     include: ['tests/**/*.test.js'],
   },
 });
