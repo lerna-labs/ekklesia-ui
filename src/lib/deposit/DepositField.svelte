@@ -97,29 +97,20 @@
     dialog?.querySelector('button')?.focus();
   }
 
-  let focusFieldAfterChoose = false;
-
   async function restoreFocus() {
     await tick();
     // Choosing a payment hides the button, so focus goes to the field it filled.
-    const target =
-      !focusFieldAfterChoose && opener?.isConnected && !opener.disabled ? opener : hashInput;
-    focusFieldAfterChoose = false;
+    const target = opener?.isConnected ? opener : hashInput;
     target?.focus();
   }
 
   /** @param {string} txHash */
   function choose(txHash) {
-    if (canUse) {
-      focusFieldAfterChoose = true;
-      controller.useDeposit(txHash);
-    }
+    if (canUse) controller.useDeposit(txHash);
     dialog?.close();
   }
 
   let clearing = $state('');
-  let focusFieldAfterClear = false;
-
   async function openClear() {
     clearing = value;
     clearDialog?.showModal();
@@ -130,19 +121,12 @@
   async function restoreClearFocus() {
     await tick();
     // Clearing hides the button, so focus goes to the field that was emptied.
-    const target =
-      !focusFieldAfterClear && clearOpener?.isConnected && !clearOpener.disabled
-        ? clearOpener
-        : hashInput;
-    focusFieldAfterClear = false;
+    const target = clearOpener?.isConnected ? clearOpener : hashInput;
     target?.focus();
   }
 
   function clear() {
-    if (canClear) {
-      focusFieldAfterClear = true;
-      value = '';
-    }
+    if (canClear) value = '';
     clearDialog?.close();
   }
 
