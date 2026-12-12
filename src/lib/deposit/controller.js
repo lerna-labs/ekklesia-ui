@@ -278,6 +278,8 @@ export function createDepositController(options) {
   /** @type {string | null} */
   let blockedReason = null;
   let destroyed = false;
+  /** @type {string | null} The intent whose transaction id was last written to `value`. */
+  let filledFor = null;
 
   /** @type {Snapshot} */
   let snapshot = derive({
@@ -368,6 +370,19 @@ export function createDepositController(options) {
   }
 
   /**
+   * The value to write once per intent, when its transaction id is on its way to the chain.
+   *
+   * @param {Intent | null} intent
+   * @returns {{ value?: string }}
+   */
+  function fillPatch(intent) {
+    if (!intent?.txId || filledFor === intent.id) return {};
+    if (intent.state !== 'submitted' && intent.state !== 'on_chain') return {};
+    filledFor = intent.id;
+    return { value: intent.txId };
+  }
+
+  /**
    * @param {any} data
    * @param {{ untick?: boolean }} [flags]
    */
@@ -391,6 +406,7 @@ export function createDepositController(options) {
       acknowledged: keepTick && snapshot.acknowledged,
       retryAt:
         signed && intent.validityEndTime !== null ? intent.validityEndTime + RETRY_MARGIN_MS : null,
+      ...fillPatch(intent),
     });
     if (signed) schedulePoll();
     else stopPolling();
@@ -435,7 +451,10 @@ export function createDepositController(options) {
       update({ value: intent.txId, message: message('confirmed', 'notice') });
       options.onSettled?.({ state: 'confirmed', txHash: intent.txId });
     } else if (intent.state === 'expired') {
-      update({ message: message('expired', 'notice') });
+      update({
+        message: message('expired', 'notice'),
+        ...(intent.txId && snapshot.value === intent.txId ? { value: '' } : {}),
+      });
       options.onSettled?.({ state: 'expired', txId: intent.txId });
     }
   }
@@ -447,6 +466,7 @@ export function createDepositController(options) {
       step: null,
       intent,
       retryAt: intent.validityEndTime !== null ? intent.validityEndTime + RETRY_MARGIN_MS : null,
+      ...fillPatch(intent),
     });
     schedulePoll();
   }
