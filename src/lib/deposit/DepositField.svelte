@@ -3,7 +3,7 @@
   import WalletDeposit from './WalletDeposit.svelte';
   import { createDepositController } from './controller.js';
   import { defaultLabels } from './labels.js';
-  import { formatLabel } from './format.js';
+  import { formatLabel, formatUtc } from './format.js';
 
   /**
    * @typedef {object} Props
@@ -71,6 +71,17 @@
   });
 </script>
 
+{#snippet bound(/** @type {string | null} */ time, /** @type {number} */ slot)}
+  {#if time !== null}
+    <code class="font-mono select-all">{formatUtc(time)}</code>
+    <span class="text-muted-foreground text-xs select-all" data-slot>
+      {formatLabel(L.slot, { slot })}
+    </span>
+  {:else}
+    <code class="font-mono select-all">{slot}</code>
+  {/if}
+{/snippet}
+
 <div class="text-foreground space-y-4 text-sm">
   <WalletDeposit {controller} bind:value {disabled} {labels} />
 
@@ -99,20 +110,15 @@
         {/if}
         {#if deposit.invalidBefore !== null}
           <dt>{L.invalidBefore}</dt>
-          <dd><code class="font-mono select-all">{deposit.invalidBefore}</code></dd>
+          <dd>{@render bound(deposit.invalidBeforeTime, deposit.invalidBefore)}</dd>
         {/if}
         {#if deposit.invalidHereafter !== null}
           <dt>{L.invalidHereafter}</dt>
-          <dd><code class="font-mono select-all">{deposit.invalidHereafter}</code></dd>
+          <dd>{@render bound(deposit.invalidHereafterTime, deposit.invalidHereafter)}</dd>
         {/if}
       </dl>
       {#if deposit.invalidBefore !== null && deposit.invalidHereafter !== null}
-        <p class="text-muted-foreground">
-          {formatLabel(L.hashHelp, {
-            invalidBefore: deposit.invalidBefore,
-            invalidHereafter: deposit.invalidHereafter,
-          })}
-        </p>
+        <p class="text-muted-foreground">{L.hashHelp}</p>
       {/if}
     {/if}
   </fieldset>

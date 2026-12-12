@@ -11,6 +11,15 @@ export function formatLabel(template, values = {}) {
 }
 
 /**
+ * Formats an ISO 8601 UTC time as `YYYY-MM-DD HH:MM:SS UTC`, with no locale involved.
+ *
+ * @param {string} iso A time such as `2026-12-11T00:00:00Z`.
+ */
+export function formatUtc(iso) {
+  return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;
+}
+
+/**
  * Formats a lovelace amount, given as a string of digits, in ada without rounding.
  *
  * @param {string} lovelace

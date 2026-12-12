@@ -93,8 +93,28 @@ describe('reading the state', () => {
     expect(snapshot.deposit?.depositCode).toBe(backend.state.depositCode);
     expect(snapshot.deposit?.invalidBefore).toBe(backend.state.invalidBefore);
     expect(snapshot.deposit?.invalidHereafter).toBe(backend.state.invalidHereafter);
+    expect(snapshot.deposit?.invalidBeforeTime).toBe('2026-12-11T00:00:00Z');
+    expect(snapshot.deposit?.invalidHereafterTime).toBe('2026-12-18T00:00:00Z');
     expect(snapshot.walletPath).toEqual({ available: true, reason: null });
     expect(snapshot.wallet).toBe('fake');
+  });
+
+  it.each([
+    ['absent', undefined],
+    ['not a string', 1765546779],
+    ['not UTC', '2026-12-11T00:00:00+01:00'],
+    ['with fractions', '2026-12-11T00:00:00.5Z'],
+    ['not a date', '2026-13-45T25:61:61Z'],
+  ])('treats a %s window time as null', async (_name, bad) => {
+    const backend = createBackend();
+    backend.state.invalidBeforeTime = bad;
+    backend.state.invalidHereafterTime = bad;
+    install('fake', createFakeWallet().wallet);
+    const controller = start(backend);
+    await ready(controller);
+    expect(controller.snapshot.deposit?.invalidBeforeTime).toBeNull();
+    expect(controller.snapshot.deposit?.invalidHereafterTime).toBeNull();
+    expect(controller.snapshot.deposit?.invalidBefore).toBe(backend.state.invalidBefore);
   });
 
   it('does not call prepare before the box is ticked', async () => {

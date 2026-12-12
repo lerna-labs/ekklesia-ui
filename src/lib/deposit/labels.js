@@ -29,10 +29,11 @@ const english = {
 
   hashInput: 'Deposit transaction hash',
   depositCode: 'Deposit code',
-  invalidBefore: 'First slot of the deposit window',
-  invalidHereafter: 'Last slot of the deposit window',
+  invalidBefore: 'Start of the deposit window',
+  invalidHereafter: 'End of the deposit window',
+  slot: '(slot {slot})',
   hashHelp:
-    'A deposit made another way counts only if the deposit code is the last line of its transaction message and the transaction is in a block from slot {invalidBefore} to slot {invalidHereafter}, both included.',
+    'A deposit made another way counts only if the deposit code is the last line of its transaction message and the transaction is in a block inside the window shown above.',
 
   loading: 'Reading the deposit state.',
   connecting: 'Connecting to the wallet.',
