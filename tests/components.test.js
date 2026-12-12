@@ -80,31 +80,44 @@ afterEach(() => {
 });
 
 describe('DepositField', () => {
-  it('shows the deposit code and both slots with the hash option, as copyable text', async () => {
+  it('shows each bound of the deposit window as a UTC time with its slot after it, as copyable text', async () => {
     const backend = createBackend();
     const target = render(DepositField, props(backend));
     await settled(target);
     const codes = [...target.querySelectorAll('dd code')].map((c) => c.textContent);
     expect(codes).toEqual([
       backend.state.depositCode,
-      String(backend.state.invalidBefore),
-      String(backend.state.invalidHereafter),
+      '2026-12-11 00:00:00 UTC',
+      '2026-12-18 00:00:00 UTC',
     ]);
+    const slots = [...target.querySelectorAll('dd code + span')];
+    expect(slots.map((s) => s.textContent)).toEqual(['(slot 141264000)', '(slot 141868800)']);
+    const numbers = [...target.querySelectorAll('dd code + span span')];
+    expect(numbers.map((n) => n.textContent)).toEqual(['141264000', '141868800']);
+    expect(numbers[0].className).toContain('select-all');
+    expect(slots[0].className).not.toContain('select-all');
     expect(target.querySelector(`label[for]`)?.textContent).toBe(defaultLabels.hashInput);
   });
 
-  it('describes the deposit window as running from the first slot to the last, both included', async () => {
+  it('shows the slot alone for a bound whose time is null', async () => {
+    const backend = createBackend();
+    backend.state.invalidBeforeTime = null;
+    backend.state.invalidHereafterTime = null;
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const codes = [...target.querySelectorAll('dd code')].map((c) => c.textContent);
+    expect(codes).toEqual([backend.state.depositCode, '141264000', '141868800']);
+    expect(target.querySelector('dd code + span')).toBeNull();
+  });
+
+  it('describes the deposit window as the one shown above', async () => {
     const backend = createBackend();
     const target = render(DepositField, props(backend));
     await settled(target);
-    const { invalidBefore, invalidHereafter } = backend.state;
     const terms = [...target.querySelectorAll('dt')].map((dt) => dt.textContent);
-    expect(terms).toContain('First slot of the deposit window');
-    expect(terms).toContain('Last slot of the deposit window');
-    const help = target.textContent ?? '';
-    expect(help).toContain(
-      `from slot ${invalidBefore} to slot ${invalidHereafter}, both included.`,
-    );
+    expect(terms).toContain('Start of the deposit window');
+    expect(terms).toContain('End of the deposit window');
+    expect(target.textContent ?? '').toContain('in a block inside the window shown above.');
   });
 
   it('shows only the hash option, with the reason, when no wallet is found', async () => {

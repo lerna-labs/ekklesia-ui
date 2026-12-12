@@ -90,7 +90,7 @@ The component stores nothing in the browser. On mount it reads `state` and resum
 `state` answers with:
 
 - `requirement`: `{ treasuryDonation, depositAddress, depositAmount }`, amounts in lovelace.
-- `depositCode`, `invalidBefore` and `invalidHereafter`: shown beside the hash input as text to copy.
+- `depositCode`, `invalidBefore`, `invalidHereafter`, `invalidBeforeTime` and `invalidHereafterTime`: shown beside the hash input as text to copy. Each bound of the window is shown as its UTC time, formatted `YYYY-MM-DD HH:MM:SS UTC`, followed by its slot in smaller, muted text, for example `2026-12-11 00:00:00 UTC (slot 141264000)`. The times are ISO 8601 UTC strings with a `Z` suffix and whole seconds, each the time at which that slot begins. A time that is absent or not in that form is read as null, and the bound then shows its slot alone.
 - `acknowledgement`: `{ text, label, version, hash }`. The component shows `text` and a checkbox labelled `label`, calls `prepare` only once the box is ticked, and sends `version` and `hash` back with it.
 - `walletPath`: `{ available, reason }`. With `available: false` only the hash option is shown, with the reason.
 - `intent`: the live or last intent, `{ id, state, txId, validityEndTime }`, where `validityEndTime` is an ISO 8601 time. After the backend has signed, the component shows the time left before a new attempt is possible, counted as six minutes after `validityEndTime`.

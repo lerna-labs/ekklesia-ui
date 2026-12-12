@@ -83,6 +83,8 @@ const VOIDED_BY_BACKEND = new Set(['STAKE_KEY_NOT_SIGNED', 'VALIDITY_TOO_SHORT']
  * @property {string | null} depositCode
  * @property {number | null} invalidBefore
  * @property {number | null} invalidHereafter
+ * @property {string | null} invalidBeforeTime UTC time at which the `invalidBefore` slot begins.
+ * @property {string | null} invalidHereafterTime UTC time at which the `invalidHereafter` slot begins.
  * @property {Acknowledgement | null} acknowledgement
  * @property {string[]} confirmedDeposits
  *
@@ -179,6 +181,17 @@ function readTime(value) {
   return null;
 }
 
+/**
+ * Returns an ISO 8601 UTC time with whole seconds and a `Z` suffix, or null.
+ *
+ * @param {unknown} value
+ */
+function readUtcTime(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value)) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) + 'Z' !== value ? null : value;
+}
+
 /** @param {unknown} value */
 function readSlot(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -233,6 +246,8 @@ function readDepositState(data) {
     depositCode: typeof data?.depositCode === 'string' ? data.depositCode : null,
     invalidBefore: readSlot(data?.invalidBefore),
     invalidHereafter: readSlot(data?.invalidHereafter),
+    invalidBeforeTime: readUtcTime(data?.invalidBeforeTime),
+    invalidHereafterTime: readUtcTime(data?.invalidHereafterTime),
     acknowledgement: readAcknowledgement(data?.acknowledgement),
     confirmedDeposits: [
       ...new Set(
