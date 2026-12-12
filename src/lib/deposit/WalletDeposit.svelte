@@ -274,6 +274,10 @@
     </dl>
   {/if}
 
+  {#if showTxId}
+    {@render transactionId()}
+  {/if}
+
   {#if acknowledgement}
     <div
       class="border-border bg-muted max-h-64 overflow-y-auto rounded-md border p-3 whitespace-pre-line"
@@ -313,10 +317,6 @@
     </fieldset>
   {:else if selected}
     <p>{formatLabel(L.selectedWallet, { name: selected.name })}</p>
-  {/if}
-
-  {#if showTxId}
-    {@render transactionId()}
   {/if}
 
   <p

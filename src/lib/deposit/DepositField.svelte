@@ -111,6 +111,7 @@
   }
 
   let clearing = $state('');
+
   async function openClear() {
     clearing = value;
     clearDialog?.showModal();
