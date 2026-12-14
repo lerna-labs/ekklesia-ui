@@ -63,7 +63,6 @@
   const { ctl, owned } = setup();
 
   let snap = $state.raw(ctl.snapshot);
-  let now = $state(Date.now());
   /** @type {HTMLDialogElement | null} */
   let dialog = $state(null);
   /** @type {HTMLButtonElement | null} */
@@ -100,9 +99,6 @@
   const showTxId = $derived(
     !!snap.intent?.txId &&
       (snap.step === 'signing' || snap.step === 'witnessing' || snap.phase === 'settling'),
-  );
-  const minutesLeft = $derived(
-    snap.retryAt === null ? null : Math.ceil((snap.retryAt - now) / 60_000),
   );
 
   /** @param {string} key */
@@ -154,13 +150,6 @@
     if (owned) untrack(() => ctl.refresh());
   });
 
-  $effect(() => {
-    if (snap.retryAt === null) return;
-    now = Date.now();
-    const timer = setInterval(() => (now = Date.now()), 15_000);
-    return () => clearInterval(timer);
-  });
-
   async function openDialog() {
     if (!dialog) return;
     if (snap.acknowledged) ctl.setAcknowledged(false);
@@ -202,11 +191,7 @@
     {@render transactionId()}
   {/if}
 
-  {#if snap.phase === 'settling'}
-    {#if minutesLeft !== null}
-      <p>{minutesLeft > 0 ? formatLabel(L.retryIn, { minutes: minutesLeft }) : L.retrySoon}</p>
-    {/if}
-  {:else if showWalletPath}
+  {#if snap.phase !== 'settling' && showWalletPath}
     <div class="flex flex-wrap gap-2">
       <button
         type="button"
