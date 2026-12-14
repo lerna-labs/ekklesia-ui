@@ -245,6 +245,51 @@ describe('DepositField', () => {
     expect(button(dialog, defaultLabels.pay)?.disabled).toBe(false);
   });
 
+  it('opens the pay dialog with the acknowledgement box unticked after it was ticked and closed', async () => {
+    install('fake', createFakeWallet().wallet);
+    const target = render(DepositField, props(createBackend()));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const box = /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]'));
+    box.click();
+    flushSync();
+    expect(box.checked).toBe(true);
+    button(dialog, defaultLabels.closeDialog)?.click();
+    flushSync();
+    expect(dialog.open).toBe(false);
+    await openDialog(target);
+    expect(dialog.open).toBe(true);
+    expect(box.checked).toBe(false);
+    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(true);
+  });
+
+  it('keeps the outdated acknowledgement message when the pay dialog is opened again', async () => {
+    install('fake', createFakeWallet().wallet);
+    const backend = createBackend();
+    backend.refuse.prepare = { status: 409, code: 'ACKNOWLEDGEMENT_OUTDATED' };
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const box = /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]'));
+    box.click();
+    flushSync();
+    button(dialog, defaultLabels.pay)?.click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(dialog.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+        defaultLabels.acknowledgementOutdated,
+      );
+    });
+    expect(box.checked).toBe(false);
+    button(dialog, defaultLabels.closeDialog)?.click();
+    flushSync();
+    await openDialog(target);
+    expect(box.checked).toBe(false);
+    expect(dialog.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      defaultLabels.acknowledgementOutdated,
+    );
+  });
+
   it('shows only the wallet line when one wallet is installed', async () => {
     install('a', createFakeWallet({ name: 'Alpha' }).wallet);
     const target = render(DepositField, props(createBackend()));
@@ -806,11 +851,8 @@ describe('WalletDeposit', () => {
   );
 });
 
-describe('retry countdown', () => {
-  /** @param {number} minutes */
-  const retryIn = (minutes) => defaultLabels.retryIn.replace('{minutes}', String(minutes));
-
-  it('counts down to zero while a signed intent is pending, then offers a new attempt once it expires', async () => {
+describe('pending signed transaction', () => {
+  it('shows no retry text and keeps payment locked until the intent expires, then offers a new attempt', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
@@ -833,30 +875,32 @@ describe('retry countdown', () => {
     };
     const hashInput = () =>
       /** @type {HTMLInputElement} */ (target.querySelector('input[type="text"]'));
+    const expectLocked = () => {
+      expect(target.textContent).not.toContain('does not land');
+      expect(target.textContent).not.toContain('new attempt');
+      expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
+      expect(hashInput().disabled).toBe(true);
+    };
 
     await after(0);
-    expect(target.textContent).toContain(retryIn(16));
-    expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
-    expect(hashInput().disabled).toBe(true);
+    expectLocked();
 
     await after(60_000);
-    expect(target.textContent).toContain(retryIn(15));
+    expectLocked();
 
     await after(retryAt - 30_000 - Date.now());
-    expect(target.textContent).toContain(retryIn(1));
-    expect(target.textContent).not.toContain(defaultLabels.retrySoon);
+    expectLocked();
 
     await after(retryAt - Date.now());
     expect(Date.now()).toBe(retryAt);
-    expect(target.textContent).toContain(defaultLabels.retrySoon);
-    expect(target.textContent).not.toContain(retryIn(1));
-    expect(button(target, defaultLabels.payWithWallet)).toBeUndefined();
-    expect(hashInput().disabled).toBe(true);
+    expectLocked();
+
+    await after(60_000);
+    expectLocked();
 
     // The backend settles the intent as expired; the next state read ends the wait.
     backend.state.intent = { ...backend.state.intent, state: 'expired' };
     await after(10_000);
-    expect(target.textContent).not.toContain(defaultLabels.retrySoon);
     expect(target.querySelector('[role="status"]')?.textContent?.trim()).toBe(
       defaultLabels.expired,
     );
