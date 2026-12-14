@@ -163,6 +163,7 @@
 
   async function openDialog() {
     if (!dialog) return;
+    if (snap.acknowledged) ctl.setAcknowledged(false);
     dialog.showModal();
     dialogOpen = true;
     await tick();

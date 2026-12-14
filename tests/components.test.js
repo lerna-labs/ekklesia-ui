@@ -245,6 +245,51 @@ describe('DepositField', () => {
     expect(button(dialog, defaultLabels.pay)?.disabled).toBe(false);
   });
 
+  it('opens the pay dialog with the acknowledgement box unticked after it was ticked and closed', async () => {
+    install('fake', createFakeWallet().wallet);
+    const target = render(DepositField, props(createBackend()));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const box = /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]'));
+    box.click();
+    flushSync();
+    expect(box.checked).toBe(true);
+    button(dialog, defaultLabels.closeDialog)?.click();
+    flushSync();
+    expect(dialog.open).toBe(false);
+    await openDialog(target);
+    expect(dialog.open).toBe(true);
+    expect(box.checked).toBe(false);
+    expect(button(dialog, defaultLabels.pay)?.disabled).toBe(true);
+  });
+
+  it('keeps the outdated acknowledgement message when the pay dialog is opened again', async () => {
+    install('fake', createFakeWallet().wallet);
+    const backend = createBackend();
+    backend.refuse.prepare = { status: 409, code: 'ACKNOWLEDGEMENT_OUTDATED' };
+    const target = render(DepositField, props(backend));
+    await settled(target);
+    const dialog = await openDialog(target);
+    const box = /** @type {HTMLInputElement} */ (dialog.querySelector('input[type="checkbox"]'));
+    box.click();
+    flushSync();
+    button(dialog, defaultLabels.pay)?.click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(dialog.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+        defaultLabels.acknowledgementOutdated,
+      );
+    });
+    expect(box.checked).toBe(false);
+    button(dialog, defaultLabels.closeDialog)?.click();
+    flushSync();
+    await openDialog(target);
+    expect(box.checked).toBe(false);
+    expect(dialog.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      defaultLabels.acknowledgementOutdated,
+    );
+  });
+
   it('shows only the wallet line when one wallet is installed', async () => {
     install('a', createFakeWallet({ name: 'Alpha' }).wallet);
     const target = render(DepositField, props(createBackend()));
