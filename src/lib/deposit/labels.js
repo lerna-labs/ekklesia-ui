@@ -21,8 +21,6 @@ const english = {
   compareInWallet:
     'Check that your wallet shows this transaction id and these amounts before you sign.',
   intentState: 'Transaction status: {state}',
-  retryIn: 'If this transaction does not land, a new attempt is possible in about {minutes} min.',
-  retrySoon: 'If this transaction does not land, a new attempt will be possible shortly.',
   hashSet: 'A transaction hash is set. Clear it to pay with a wallet.',
   hashLocked: 'The hash cannot be changed while a wallet transaction is in progress.',
 
