@@ -1,0 +1,5 @@
+---
+"@lerna-labs/ekklesia-ui": patch
+---
+
+Add an optional `preferredWallet` prop, the `window.cardano` key of the wallet the proposer signed in with, to `DepositField` and `WalletDeposit`, and the same option to the controller. The wallet is selected as the one the user chose if still installed, else `preferredWallet` if installed, else the wallet already selected, else the only installed wallet, else none, and `refresh()` applies a changed preference when the user has not chosen. A wallet the user chose is never replaced by the preference, and the stake key check still applies to whichever wallet is used. The inline wallet list in the payment dialog is replaced by one line naming the selected wallet; with two or more wallets installed a "Change wallet" button opens a second dialog to pick from them, and with two or more wallets installed and none selected the line reads "No wallet chosen" and the button "Choose a wallet". The labels `noWalletChosen` and `changeWallet` are added, and the payment dialogs are wider so a full transaction hash fits on one line.

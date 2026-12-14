@@ -7,6 +7,8 @@ const english = {
   chooseWallet: 'Choose a wallet',
   closeDialog: 'Close',
   selectedWallet: 'Wallet: {name}',
+  noWalletChosen: 'No wallet chosen',
+  changeWallet: 'Change wallet',
   pay: 'Confirm and pay',
   cancel: 'Cancel the prepared transaction',
   retryLoad: 'Try again',

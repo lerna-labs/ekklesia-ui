@@ -10,6 +10,7 @@
    * @property {import('./controller.js').UrlFor} [urlFor] Required unless `controller` is given.
    * @property {number} [networkId] Required unless `controller` is given: 0 for a test network, 1 for mainnet.
    * @property {string} [stakeAddress] The session's stake address. Required unless `controller` is given.
+   * @property {string} [preferredWallet] The `window.cardano` key of the wallet to select first, such as the one the proposer signed in with. Used when it is installed and the user has not chosen a wallet.
    * @property {string} [value] The deposit transaction hash. Bindable.
    * @property {boolean} [disabled]
    * @property {Partial<import('./labels.js').DepositLabels>} [labels]
@@ -24,6 +25,7 @@
     urlFor,
     networkId,
     stakeAddress,
+    preferredWallet = undefined,
     value = $bindable(''),
     disabled = false,
     labels = {},
@@ -49,6 +51,9 @@
       get stakeAddress() {
         return /** @type {string} */ (stakeAddress);
       },
+      get preferredWallet() {
+        return preferredWallet;
+      },
       onStateChange: (snapshot) => onStateChange?.(snapshot),
       onSettled: (result) => onSettled?.(result),
     });
@@ -64,6 +69,10 @@
   /** @type {HTMLButtonElement | null} */
   let opener = $state(null);
   let dialogOpen = $state(false);
+  /** @type {HTMLDialogElement | null} */
+  let walletDialog = $state(null);
+  /** @type {HTMLButtonElement | null} */
+  let changeButton = $state(null);
   /** @type {HTMLElement | null} */
   let statusLine = $state(null);
 
@@ -141,6 +150,7 @@
     // The controller reads these on use; a change re-derives what it offers.
     void networkId;
     void stakeAddress;
+    void preferredWallet;
     if (owned) untrack(() => ctl.refresh());
   });
 
@@ -157,6 +167,20 @@
     dialogOpen = true;
     await tick();
     dialog?.querySelector('input')?.focus();
+  }
+
+  async function openWalletDialog() {
+    if (!walletDialog) return;
+    walletDialog.showModal();
+    await tick();
+    const current = walletDialog.querySelector('[aria-current="true"]');
+    /** @type {HTMLElement | null} */ (current ?? walletDialog.querySelector('button'))?.focus();
+  }
+
+  async function restoreWalletFocus() {
+    await tick();
+    const target = changeButton?.isConnected && !changeButton.disabled ? changeButton : null;
+    (target ?? dialog?.querySelector('input, button'))?.focus();
   }
 
   async function restoreFocus() {
@@ -245,7 +269,7 @@
 <dialog
   bind:this={dialog}
   aria-labelledby="{uid}-dialog"
-  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-lg space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
+  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-2xl space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
   onclose={() => {
     dialogOpen = false;
     void restoreFocus();
@@ -296,28 +320,29 @@
     </label>
   {/if}
 
-  {#if snap.wallets.length > 1}
-    <fieldset class="space-y-1" disabled={disabled || busy}>
-      <legend class="font-medium">{L.chooseWallet}</legend>
-      {#each snap.wallets as wallet (wallet.key)}
-        <label class="flex items-center gap-2">
-          <input
-            type="radio"
-            name="{uid}-wallet"
-            class="accent-primary size-4"
-            checked={snap.wallet === wallet.key}
-            onchange={() => ctl.selectWallet(wallet.key)}
-          />
-          {#if wallet.icon}
-            <img src={wallet.icon} alt="" class="size-6" />
-          {/if}
-          <span>{wallet.name}</span>
-        </label>
-      {/each}
-    </fieldset>
-  {:else if selected}
-    <p>{formatLabel(L.selectedWallet, { name: selected.name })}</p>
-  {/if}
+  <div class="flex flex-wrap items-center gap-2">
+    <p class="flex items-center gap-2">
+      {#if selected}
+        {#if selected.icon}
+          <img src={selected.icon} alt="" class="size-6" />
+        {/if}
+        <span>{formatLabel(L.selectedWallet, { name: selected.name })}</span>
+      {:else if snap.wallets.length > 1}
+        <span>{L.noWalletChosen}</span>
+      {/if}
+    </p>
+    {#if snap.wallets.length > 1}
+      <button
+        type="button"
+        bind:this={changeButton}
+        class="border-border hover:bg-accent rounded-md border px-3 py-1.5 disabled:opacity-50"
+        disabled={disabled || busy}
+        onclick={openWalletDialog}
+      >
+        {selected ? L.changeWallet : L.chooseWallet}
+      </button>
+    {/if}
+  </div>
 
   <p
     role="status"
@@ -346,4 +371,41 @@
       {L.closeDialog}
     </button>
   </div>
+</dialog>
+
+<dialog
+  bind:this={walletDialog}
+  aria-labelledby="{uid}-wallets"
+  class="border-border bg-popover text-popover-foreground m-auto w-full max-w-md space-y-3 rounded-lg border p-4 text-sm backdrop:bg-black/50"
+  onclose={() => void restoreWalletFocus()}
+>
+  <h2 id="{uid}-wallets" class="font-medium">{L.chooseWallet}</h2>
+  <ul class="space-y-1">
+    {#each snap.wallets as wallet (wallet.key)}
+      <li>
+        <button
+          type="button"
+          class="border-border hover:bg-accent aria-[current=true]:border-primary aria-[current=true]:ring-primary flex w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left disabled:opacity-50 aria-[current=true]:font-semibold aria-[current=true]:ring-1"
+          aria-current={snap.wallet === wallet.key ? 'true' : undefined}
+          disabled={disabled || busy}
+          onclick={() => {
+            ctl.selectWallet(wallet.key);
+            walletDialog?.close();
+          }}
+        >
+          {#if wallet.icon}
+            <img src={wallet.icon} alt="" class="size-6" />
+          {/if}
+          <span>{wallet.name}</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+  <button
+    type="button"
+    class="border-border hover:bg-accent rounded-md border px-3 py-1.5"
+    onclick={() => walletDialog?.close()}
+  >
+    {L.closeDialog}
+  </button>
 </dialog>
